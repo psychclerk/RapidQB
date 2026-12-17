@@ -217,10 +217,11 @@ class PObject:
         cb = self._events.get(event_name.lower())
         if cb:
             try:
-                cb(*args)
+                return cb(*args)
             except Exception:
                 import traceback
                 traceback.print_exc()
+        return None
 
     # ── tag (available on every component, visual or not) ─────────────
     @property
@@ -977,7 +978,16 @@ class PForm(PWidget):
                 app.ExitMainLoop()
 
     def _on_close(self):
-        self.trigger_event('onclose')
+        """Window-close (X button): a user OnClose handler returning False
+        vetoes the close."""
+        handler = self._events.get('onclose')
+        if handler is not None:
+            try:
+                if handler() is False:
+                    return
+            except Exception:
+                import traceback
+                traceback.print_exc()
         self.close()
 
     # ── OnResize event for PForm ──────────────────────────────────────

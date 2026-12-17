@@ -29,6 +29,7 @@ The project currently provides **49+ GUI components** (P-prefixed: `PForm`, `PBu
   - [Database](#database)
   - [Networking](#networking)
   - [Python Extensions](#python-extensions-pnumpy-pmatplotlib-ppandas)
+- [The Code Editor](#the-code-editor)
 - [The Self-Hosted IDE](#the-self-hosted-ide)
 - [RapidP Syntax Reference](#rapidp-syntax-reference)
 - [Test Suite](#test-suite)
@@ -587,6 +588,22 @@ DIM img AS PImage
 plt.plot x, y, "r-", "Data"
 img.loadfromplot plt
 ```
+
+---
+
+## The Code Editor
+
+A standalone code editor for RapidQB programs (no form designer), built on the RapidP wx runtime itself:
+
+```bash
+python3 codeeditor.py                 # empty editor
+python3 codeeditor.py program.rp     # open a file initially
+```
+
+- Syntax-highlighted editing (wx `StyledTextCtrl`, plain-text fallback on Scintilla 5.x builds)
+- File menu: New / Open / Save / Save As (`.rp` / `.bas`), with dirty-state tracking and unsaved-changes prompts
+- **F5** (or Run menu) runs the current program through the monolithic interpreter (`rapidp.py`), streaming stdout/stderr into an output console without blocking the UI
+- Status bar with line/column, close vetoing, autocomplete for RapidQB keywords
 
 ---
 
