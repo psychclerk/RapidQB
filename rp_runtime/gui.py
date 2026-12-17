@@ -2193,7 +2193,10 @@ class PCodeEditor(PWidget):
             return self.widget.GetLineCount()
         return self.widget.GetNumberOfLines()
     @property
-    def caretx(self): return self.widget.GetColumn() if _wx_stc else 0
+    def caretx(self):
+        if _wx_stc:
+            return self.widget.GetColumn(self.widget.GetCurrentPos())
+        return 0
     @property
     def carety(self): return self.widget.GetCurrentLine() if _wx_stc else 0
 
