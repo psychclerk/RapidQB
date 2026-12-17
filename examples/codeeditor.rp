@@ -1,0 +1,306 @@
+' ============================================================
+' RapidQB Code Editor — written in RapidQB itself
+' A standalone code editor (no form designer): edit .rp/.bas
+' programs with syntax highlighting and run them (F5) through
+' the monolithic interpreter, capturing the output.
+'
+' Run with:  python rapidp.py codeeditor.rp [program.rp]
+' ============================================================
+
+$APPTYPE GUI
+
+' --- State ---
+DIM CurrentFile AS STRING
+DIM IsDirty AS INTEGER
+DIM RunOutputFile AS STRING
+DIM EditorReady AS INTEGER
+
+' --- Main window ---
+CREATE EditorForm AS PFORM
+    Caption = "RapidQB Code Editor"
+    Width = 980
+    Height = 700
+
+    CREATE CodeMenu AS PMAINMENU
+        CREATE MenuFile AS PMENUITEM
+            Caption = "&File"
+            CREATE MenuNew AS PMENUITEM
+                Caption = "&New"
+                OnClick = DoNew
+            END CREATE
+            CREATE MenuOpen AS PMENUITEM
+                Caption = "&Open..."
+                OnClick = DoOpen
+            END CREATE
+            CREATE MenuSave AS PMENUITEM
+                Caption = "&Save"
+                OnClick = DoSave
+            END CREATE
+            CREATE MenuSaveAs AS PMENUITEM
+                Caption = "Save &As..."
+                OnClick = DoSaveAs
+            END CREATE
+            CREATE MenuSep AS PMENUITEM
+                Caption = "-"
+            END CREATE
+            CREATE MenuExit AS PMENUITEM
+                Caption = "E&xit"
+                OnClick = DoExit
+            END CREATE
+        END CREATE
+        CREATE MenuRun AS PMENUITEM
+            Caption = "&Run"
+            CREATE MenuRunNow AS PMENUITEM
+                Caption = "&Run (F5)"
+                OnClick = DoRun
+            END CREATE
+        END CREATE
+        CREATE MenuHelp AS PMENUITEM
+            Caption = "&Help"
+            CREATE MenuAbout AS PMENUITEM
+                Caption = "&About"
+                OnClick = DoAbout
+            END CREATE
+        END CREATE
+    END CREATE
+
+    CREATE CodeEdit AS PCODEEDITOR
+        Left = 0
+        Top = 0
+        Width = 980
+        Height = 620
+        Font.Name = "Consolas"
+        Font.Size = 11
+        OnChange = MarkDirty
+        OnKeyDown = EditorKey
+    END CREATE
+
+    CREATE OutputBox AS PRICHEDIT
+        Left = 0
+        Top = 624
+        Width = 980
+        Height = 56
+        ReadOnly = 1
+        Font.Name = "Consolas"
+        Font.Size = 10
+    END CREATE
+
+    CREATE StatusLine AS PLABEL
+        Left = 0
+        Top = 684
+        Width = 980
+        Height = 20
+        Caption = "Ready - F5 runs the current program"
+    END CREATE
+
+    OnResize = FormResized
+END CREATE
+
+' --- Initialization ---
+RunOutputFile = "_editor_output.txt"
+EditorReady = 1
+
+IF COMMAND$ <> "" THEN
+    OpenFile(COMMAND$)
+END IF
+
+' ============================================================
+' Handlers
+' ============================================================
+
+SUB MarkDirty
+    IF EditorReady = 0 THEN EXIT SUB
+    IsDirty = 1
+    UpdateTitle
+END SUB
+
+SUB UpdateTitle
+    DIM star AS STRING
+    DIM name AS STRING
+    star = ""
+    IF IsDirty = 1 THEN star = "*"
+    IF CurrentFile = "" THEN
+        name = "untitled.rp"
+    ELSE
+        name = CurrentFile
+    END IF
+    EditorForm.Caption = star + name + " - RapidQB Code Editor"
+END SUB
+
+SUB SetStatus(msg AS STRING)
+    StatusLine.Caption = msg
+END SUB
+
+SUB EditorKey(KeyCode AS INTEGER, Shift AS INTEGER)
+    IF KeyCode = 116 THEN
+        DoRun
+    END IF
+    SetStatus("Ln " + STR$(CodeEdit.Line) + ", Col " + STR$(CodeEdit.CaretX + 1))
+END SUB
+
+SUB FormResized
+    CodeEdit.Width = EditorForm.Width
+    OutputBox.Width = EditorForm.Width
+    OutputBox.Height = EditorForm.Height - 96
+    StatusLine.Width = EditorForm.Width
+    StatusLine.Top = EditorForm.Height - 22
+END SUB
+
+SUB DoNew
+    IF ConfirmDiscard() = 0 THEN EXIT SUB
+    CodeEdit.Text = ""
+    CurrentFile = ""
+    IsDirty = 0
+    UpdateTitle
+    SetStatus("New program")
+END SUB
+
+SUB DoOpen
+    DIM dlg AS POpenDialog
+    IF ConfirmDiscard() = 0 THEN EXIT SUB
+    dlg = POpenDialog()
+    dlg.Filter = "RapidQB programs (*.rp;*.bas)|*.rp;*.bas|All Files|*.*"
+    IF dlg.Execute = 1 THEN
+        OpenFile(dlg.Filename)
+    END IF
+END SUB
+
+SUB OpenFile(Filename AS STRING)
+    DIM f AS PFileStream
+    DIM content AS STRING
+    DIM line AS STRING
+    IF FILEEXISTS(Filename) = 0 THEN
+        SetStatus("File not found: " + Filename)
+        EXIT SUB
+    END IF
+    f = PFileStream()
+    f.Open(Filename, 0)
+    content = ""
+    WHILE f.EOF() = 0
+        line = f.ReadLine()
+        content = content + line + CHR$(13) + CHR$(10)
+    WEND
+    f.Close()
+    CodeEdit.Text = content
+    CurrentFile = Filename
+    IsDirty = 0
+    UpdateTitle
+    SetStatus("Opened " + Filename)
+END SUB
+
+SUB DoSave
+    IF CurrentFile = "" THEN
+        DoSaveAs
+        EXIT SUB
+    END IF
+    SaveToFile(CurrentFile)
+END SUB
+
+SUB DoSaveAs
+    DIM dlg AS PSaveDialog
+    dlg = PSaveDialog()
+    dlg.Filter = "RapidQB programs (*.rp;*.bas)|*.rp;*.bas|All Files|*.*"
+    IF dlg.Execute = 1 THEN
+        IF SaveToFile(dlg.Filename) = 1 THEN
+            CurrentFile = dlg.Filename
+            UpdateTitle
+        END IF
+    END IF
+END SUB
+
+FUNCTION SaveToFile(Filename AS STRING) AS INTEGER
+    DIM f AS PFileStream
+    f = PFileStream()
+    f.Open(Filename, 1)
+    f.Write(CodeEdit.Text)
+    f.Close()
+    IsDirty = 0
+    UpdateTitle
+    SetStatus("Saved " + Filename)
+    SaveToFile = 1
+END FUNCTION
+
+FUNCTION ConfirmDiscard() AS INTEGER
+    DIM answer AS INTEGER
+    IF IsDirty = 0 THEN
+        ConfirmDiscard = 1
+        EXIT FUNCTION
+    END IF
+    answer = MESSAGEBOX(0, "Save changes to the current program?", "RapidQB Code Editor", 4)
+    IF answer = 6 THEN
+        ConfirmDiscard = SaveCurrent()
+    ELSE
+        ConfirmDiscard = 1
+    END IF
+END FUNCTION
+
+FUNCTION SaveCurrent() AS INTEGER
+    IF CurrentFile = "" THEN
+        DoSaveAs
+        IF IsDirty = 0 THEN
+            SaveCurrent = 1
+        ELSE
+            SaveCurrent = 0
+        END IF
+    ELSE
+        SaveCurrent = SaveToFile(CurrentFile)
+    END IF
+END FUNCTION
+
+SUB DoExit
+    IF ConfirmDiscard() = 1 THEN
+        EditorForm.Close
+    END IF
+END SUB
+
+' --- Run (F5) ---
+
+SUB DoRun
+    DIM q AS STRING
+    IF CurrentFile = "" THEN
+        SetStatus("Save the program first (File > Save As)")
+        EXIT SUB
+    END IF
+    IF IsDirty = 1 THEN
+        IF SaveCurrent() = 0 THEN EXIT SUB
+    END IF
+    SetStatus("Running " + CurrentFile + " ...")
+    OutputBox.Text = ""
+    ' Run through the monolithic interpreter, capturing output to a file
+    ' (the redirect works in both Windows cmd and POSIX shells)
+    q = CHR$(34)
+    SHELL("python rapidp.py " + q + CurrentFile + q + " > " + q + RunOutputFile + q + " 2>&1")
+    ShowRunOutput
+END SUB
+
+SUB ShowRunOutput
+    DIM f AS PFileStream
+    DIM content AS STRING
+    DIM line AS STRING
+    IF FILEEXISTS(RunOutputFile) = 0 THEN
+        SetStatus("Run produced no output")
+        EXIT SUB
+    END IF
+    f = PFileStream()
+    f.Open(RunOutputFile, 0)
+    content = ""
+    WHILE f.EOF() = 0
+        line = f.ReadLine()
+        content = content + line + CHR$(13) + CHR$(10)
+    WEND
+    f.Close()
+    KILL(RunOutputFile)
+    OutputBox.Text = content
+    SetStatus("Finished " + CurrentFile)
+END SUB
+
+SUB DoAbout
+    SHOWMESSAGE "RapidQB Code Editor (written in RapidQB)" + CHR$(13) + CHR$(10) + "F5 runs the current program via rapidp.py"
+END SUB
+
+' ============================================================
+' Show
+' ============================================================
+UpdateTitle
+EditorForm.Show
+EditorForm.ShowModal

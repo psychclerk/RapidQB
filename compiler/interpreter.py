@@ -378,25 +378,32 @@ class Interpreter:
                     self.global_names.add(n)
             return
         if isinstance(target, MemberAccessNode):
+            # Implicit property chain of the active CREATE block: if the
+            # root identifier is not a declared variable (codegen parity),
+            # the chain resolves against the object being created
+            # (e.g. `Font.Name = ...` inside `CREATE x AS PForm`).
+            root = target
+            while isinstance(root, MemberAccessNode):
+                root = root.obj
+            if (isinstance(root, IdentifierNode) and self._create_stack
+                    and not env.has(_clean(root.name))):
+                base = self._create_stack[-1]
+                chain = []
+                node_iter = target
+                while isinstance(node_iter, MemberAccessNode):
+                    chain.append(_clean(node_iter.member))
+                    node_iter = node_iter.obj
+                # The root identifier is itself a property of the created
+                # object (Font.Name -> ['name', 'font'])
+                if isinstance(root, IdentifierNode):
+                    chain.append(_clean(root.name))
+                obj = base
+                for member in reversed(chain[1:]):
+                    obj = getattr(obj, member)
+                setattr(obj, chain[0], value)
+                return
             obj = self.eval(target.obj, env)
             if obj is None:
-                # Implicit property of the active CREATE block (codegen parity)
-                if self._create_stack:
-                    root = target
-                    while isinstance(root, MemberAccessNode):
-                        root = root.obj
-                    if isinstance(root, IdentifierNode) and not env.has(_clean(root.name)):
-                        base = self._create_stack[-1]
-                        chain = []
-                        node_iter = target
-                        while isinstance(node_iter, MemberAccessNode):
-                            chain.append(_clean(node_iter.member))
-                            node_iter = node_iter.obj
-                        obj = base
-                        for member in reversed(chain[1:]):
-                            obj = getattr(obj, member)
-                        setattr(obj, chain[0], value)
-                        return
                 raise RapidPRuntimeError(
                     f"Cannot assign to property of Nothing object "
                     f"'{_clean(getattr(target.obj, 'name', '?'))}'",

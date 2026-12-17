@@ -39,10 +39,13 @@ def find_apptype(program):
     return 'GUI'
 
 
-def run_file(path, encoding='utf-8'):
+def run_file(path, encoding='utf-8', extra_args=None):
     if not os.path.isfile(path):
         print(f"Error: Source file '{path}' not found.")
         return 1
+
+    # COMMAND$ = the program's own arguments (not the interpreter/script)
+    sys.argv = [path] + list(extra_args or [])
 
     try:
         with open(path, 'r', encoding=encoding, errors='replace') as f:
@@ -87,7 +90,7 @@ def main(argv=None):
                            help="Arguments passed to the program (COMMAND$)")
 
     args = argparser.parse_args(argv)
-    return run_file(args.source, encoding=args.encoding)
+    return run_file(args.source, encoding=args.encoding, extra_args=args.args)
 
 
 if __name__ == "__main__":

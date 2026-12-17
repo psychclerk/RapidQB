@@ -173,6 +173,7 @@ EVT_LIST_ITEM_SELECTED = EVT('EVT_LIST_ITEM_SELECTED')
 EVT_LIST_ITEM_ACTIVATED = EVT('EVT_LIST_ITEM_ACTIVATED')
 EVT_LIST_COL_CLICK = EVT('EVT_LIST_COL_CLICK')
 EVT_LIST_ITEM_CHECKED = EVT('EVT_LIST_ITEM_CHECKED')
+EVT_DPI_CHANGED = EVT('EVT_DPI_CHANGED')
 
 
 class Size:
@@ -1114,6 +1115,11 @@ class Menu(EvtHandler):
 
     def AppendSeparator(self):
         self._entries.append(('sep',))
+
+    def Delete(self, item):
+        self._entries = [e for e in self._entries
+                         if not (e[0] == 'item' and e[1] is item)]
+        return True
 
     def SetLabel(self, item_id, label):
         pass

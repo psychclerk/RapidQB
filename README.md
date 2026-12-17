@@ -175,7 +175,7 @@ The transpiler injects `from rp_runtime.<module> import *` into generated Python
 
 ### GUI Components
 
-Powered by **wxPython** (natively DPI-aware — forms keep their designed proportions on scaled/HiDPI displays), the runtime provides **49+ component classes** organized hierarchically from `PObject` → `PWidget` → specific components.
+Powered by **wxPython** (DPI-aware: the app opts into per-monitor V2 awareness where supported, all RapidP geometry is authored in 96-DPI design units and converted through `FromDIP`/`ToDIP`, event coordinates are converted with the window's own scale factor, and windows re-layout on `wxEVT_DPI_CHANGED`), the runtime provides **49+ component classes** organized hierarchically from `PObject` → `PWidget` → specific components.
 
 #### Forms & Containers
 
@@ -604,6 +604,19 @@ python3 codeeditor.py program.rp     # open a file initially
 - File menu: New / Open / Save / Save As (`.rp` / `.bas`), with dirty-state tracking and unsaved-changes prompts
 - **F5** (or Run menu) runs the current program through the monolithic interpreter (`rapidp.py`), streaming stdout/stderr into an output console without blocking the UI
 - Status bar with line/column, close vetoing, autocomplete for RapidQB keywords
+
+### The Self-Hosted Code Editor (`examples/codeeditor.rp`)
+
+The same code editor, **written in RapidQB itself** — proof of the language and runtime:
+
+```bash
+python3 rapidp.py examples/codeeditor.rp [program.rp]
+```
+
+- Menu bar (File: New/Open/Save/Save As/Exit, Run: F5, Help: About) built with `PMainMenu`/`PMenuItem` (including the `"-"` separator idiom)
+- `PCodeEditor` with syntax highlighting and keyword autocomplete (`Font.Name`/`Font.Size` chains inside `CREATE` blocks)
+- F5 (via `OnKeyDown`, VK_F5) saves and runs the program through `rapidp.py`, capturing output via shell redirection into a `PRichEdit` console
+- COMMAND$ opens the file passed on the command line; dirty-state tracking in the title
 
 ---
 

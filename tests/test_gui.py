@@ -104,6 +104,37 @@ class TestLifecycleMembers(unittest.TestCase):
         f1.close()
         f2.close()
 
+    def test_dpi_change_relayouts_widgets(self):
+        """A DPI change must re-apply the design-unit geometry of every
+        widget on the affected top-level window (per-monitor scaling)."""
+        f = self._form()
+        b = PButton(f)
+        b.left = 10
+        b.top = 20
+        b.width = 120
+        b.height = 40
+
+        # Simulate a DPI change on the frame (wx >= 3.3 sends EVT_DPI_CHANGED)
+        f.widget._dispatch(wx.EVT_DPI_CHANGED,
+                           wx.Event(wx.EVT_DPI_CHANGED, f.widget))
+
+        # Geometry is derived from design units again — unchanged values,
+        # re-scaled through the (identity) stub DPI conversion.
+        self.assertEqual((b.widget._pos.x, b.widget._pos.y), (10, 20))
+        self.assertEqual((b.widget._size.x, b.widget._size.y), (120, 40))
+        f.close()
+
+    def test_dpi_awareness_helpers(self):
+        from rp_runtime import gui
+        self.assertTrue(callable(gui.get_dpi_scale))
+        scale = gui.get_dpi_scale()
+        self.assertGreaterEqual(scale, 1.0)
+
+        # Event coordinate conversion: widget-qualified with fallback
+        event = wx.MouseEvent(wx.EVT_LEFT_DOWN, None, 100, 50)
+        x, y = gui._event_pos_design(self._form().widget, event)
+        self.assertEqual((x, y), (100, 50))
+
     def test_form_autosize_icon_help(self):
         f = self._form()
         f.autosize = 1

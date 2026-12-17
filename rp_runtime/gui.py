@@ -16,6 +16,7 @@ import os
 import sys
 import glob
 import fnmatch
+import weakref
 
 import wx
 
@@ -108,11 +109,18 @@ class _PApp(wx.App):
 
 
 def _init_dpi(app):
-    """Ensure the process is DPI-aware before any window is created.
+    """Opt the process into DPI awareness before any window is created.
 
-    wxPython already opts in on MSW by default; the explicit call is a
-    safety net for platforms/builds where it is not automatic.
+    - `msw.per-monitor-dpi` opts into per-monitor V2 awareness on
+      wxWidgets 3.3+ builds that support it (each monitor's scale factor
+      is honored, and wxEVT_DPI_CHANGED fires on scale changes).
+    - SetProcessDPIAware is the fallback for older builds where wx does
+      not opt in automatically.
     """
+    try:
+        wx.SystemOptions.SetOption('msw.per-monitor-dpi', 1)
+    except Exception:
+        pass
     try:
         if hasattr(app, 'SetProcessDPIAware'):
             app.SetProcessDPIAware()
@@ -122,6 +130,28 @@ def _init_dpi(app):
         wx.SystemOptions.SetOption('msw.font.quality', 'cleartype')
     except Exception:
         pass
+
+
+def get_dpi_scale(window=None):
+    """Return the current display scale factor (1.0 = 96 DPI)."""
+    try:
+        return float(wx.GetDPIScaleFactor())
+    except Exception:
+        try:
+            return float(window.GetDPIScaleFactor())
+        except Exception:
+            return 1.0
+
+
+def _event_pos_design(widget, event):
+    """Event position converted to design units, using the window's own
+    scale factor (per-monitor correct, with a global fallback)."""
+    pos = event.GetPosition()
+    try:
+        p = widget.ToDIP(pos)
+        return int(p.x), int(p.y)
+    except Exception:
+        return _undip(pos.x), _undip(pos.y)
 
 
 def get_app():
@@ -201,6 +231,24 @@ def _vk_from_wx(key_code):
     if 340 <= key_code <= 351:      # WXK_F1..F12 -> VK_F1..F12
         return key_code - 340 + 112
     return key_code
+
+
+# ── live widget registry (used to re-layout on DPI changes) ────────────
+_pwidgets = weakref.WeakSet()
+
+
+def _relayout_toplevel(frame):
+    """Re-apply the design-unit geometry of every live PWidget whose
+    top-level window is *frame* (called after a DPI change)."""
+    for pw in list(_pwidgets):
+        w = getattr(pw, 'widget', None)
+        if w is None:
+            continue
+        try:
+            if w.GetTopLevelParent() is frame:
+                pw._place_widget()
+        except Exception:
+            pass
 
 
 class PObject:
@@ -397,22 +445,22 @@ class PWidget(PObject):
         self._fire_mouse('onmousedown', 1, event)
 
     def _on_motion(self, event):
-        pos = event.GetPosition()
         shift = 0
         if getattr(event, 'ShiftDown', lambda: False)():
             shift |= 1
         if getattr(event, 'ControlDown', lambda: False)():
             shift |= 2
-        self.trigger_event('onmousemove', _undip(pos.x), _undip(pos.y), shift)
+        x, y = _event_pos_design(self.widget, event)
+        self.trigger_event('onmousemove', x, y, shift)
 
     def _fire_mouse(self, name, button, event):
-        pos = event.GetPosition()
         shift = 0
         if getattr(event, 'ShiftDown', lambda: False)():
             shift |= 1
         if getattr(event, 'ControlDown', lambda: False)():
             shift |= 2
-        self.trigger_event(name, button, _undip(pos.x), _undip(pos.y), shift)
+        x, y = _event_pos_design(self.widget, event)
+        self.trigger_event(name, button, x, y, shift)
 
     def _on_key_down(self, event):
         self.trigger_event('onkeydown', _vk_from_wx(event.GetKeyCode()),
@@ -441,6 +489,19 @@ class PWidget(PObject):
                 self.widget.Show()
         else:
             self.widget.Hide()
+        _pwidgets.add(self)
+
+    def _bind_dpi_changed(self, frame):
+        """Re-layout this frame's widgets when its display scale changes."""
+        if frame is None or not hasattr(wx, 'EVT_DPI_CHANGED'):
+            return
+
+        def _dpi_changed(event):
+            try:
+                _relayout_toplevel(frame)
+            finally:
+                event.Skip()
+        frame.Bind(wx.EVT_DPI_CHANGED, _dpi_changed)
 
     @property
     def visible(self):
@@ -789,6 +850,7 @@ class PForm(PWidget):
         self._caption = "Form1"
         self.widget.SetTitle(self._caption)
         self.widget.SetClientSize(_dip((self._width, self._height)))
+        self._bind_dpi_changed(self.widget)
 
         global _main_form
         if _main_form is None:
@@ -2450,6 +2512,14 @@ class PMenuItem(PWidget):
     def caption(self, value):
         # Menus keep '&' mnemonics (wx renders them as underlined accelerators)
         self._caption = str(value)
+        if self._caption == '-' and self._wx_item is not None:
+            # Separator idiom: a caption of '-' removes the plain item
+            try:
+                self._owner_menu.Delete(self._wx_item)
+            except Exception:
+                pass
+            self._wx_item = None
+            return
         if self._owner_menubar is not None:
             try:
                 self._owner_menubar.SetMenuLabel(self._bar_index,
@@ -4474,6 +4544,7 @@ class PDesignSurface(PWidget):
         self._toplevel = wx.Frame(None, title=self._form_caption,
                                   size=_dip((self._width, self._height)))
         self._toplevel.Bind(wx.EVT_CLOSE, self._on_wm_close)
+        self._bind_dpi_changed(self._toplevel)
 
         self.widget = wx.Panel(self._toplevel)
         self.widget.SetBackgroundColour(wx.Colour(0xD4, 0xD0, 0xC8))
@@ -4507,6 +4578,22 @@ class PDesignSurface(PWidget):
     def _on_wm_close(self, event=None):
         self._toplevel.Hide()
         self._visible = False
+
+    def _bind_dpi_changed(self, frame):
+        super()._bind_dpi_changed(frame)
+        if frame is None or not hasattr(wx, 'EVT_DPI_CHANGED'):
+            return
+
+        def _dpi_changed(event):
+            try:
+                for c in self._comps:
+                    c['widget'].SetPosition(wx.Point(_sx(c['x']), _sx(c['y'])))
+                    c['widget'].SetSize(wx.Size(_sx(c['w']), _sx(c['h'])))
+                if self._selected >= 0:
+                    self._show_handles(self._selected)
+            finally:
+                event.Skip()
+        frame.Bind(wx.EVT_DPI_CHANGED, _dpi_changed)
 
     # ── placement ─────────────────────────────────────────────────────
     def _place_widget(self):
