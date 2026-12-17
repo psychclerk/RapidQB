@@ -2358,12 +2358,17 @@ class PMenuItem(PWidget):
                 parent_menu = pw
 
         if isinstance(parent_menu, wx.MenuBar):
-            parent_menu.Append(self._menu, self._caption)
+            # wx refuses an empty menu title; a placeholder is used until
+            # the caption is assigned (typically right after creation
+            # inside a CREATE block).
+            label = self._caption or ' '
+            parent_menu.Append(self._menu, label)
             self._owner_menubar = parent_menu
             self._bar_index = parent_menu.GetMenuCount() - 1
             self._is_submenu = True
         elif isinstance(parent_menu, wx.Menu):
-            self._wx_item = parent_menu.Append(-1, self._caption)
+            label = self._caption or ' '
+            self._wx_item = parent_menu.Append(-1, label)
             parent_menu.Bind(wx.EVT_MENU,
                              lambda e: self.trigger_event('onclick'), self._wx_item)
             self._owner_menu = parent_menu
@@ -2372,10 +2377,12 @@ class PMenuItem(PWidget):
     def caption(self): return self._caption
     @caption.setter
     def caption(self, value):
-        self._caption = str(value).replace('&', '')
+        # Menus keep '&' mnemonics (wx renders them as underlined accelerators)
+        self._caption = str(value)
         if self._owner_menubar is not None:
             try:
-                self._owner_menubar.SetMenuLabel(self._bar_index, self._caption)
+                self._owner_menubar.SetMenuLabel(self._bar_index,
+                                                 self._caption or ' ')
             except Exception:
                 pass
         if self._wx_item is not None:
@@ -2384,7 +2391,7 @@ class PMenuItem(PWidget):
                 shortcut = getattr(self, '_shortcut', '')
                 if shortcut:
                     label = f"{label}\t{shortcut}"
-                self._wx_item.SetItemLabel(label)
+                self._wx_item.SetItemLabel(label or ' ')
             except Exception:
                 pass
 

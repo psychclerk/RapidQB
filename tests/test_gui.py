@@ -226,6 +226,27 @@ class TestLifecycleMembers(unittest.TestCase):
         mi.clear()
         f.close()
 
+    def test_menuitem_empty_caption_at_creation(self):
+        """PMenuItems created inside CREATE blocks get their caption AFTER
+        construction; wx refuses empty menu titles, so the runtime must
+        tolerate the empty-caption window (regression: wxAssertionError
+        'can't append menu with empty title')."""
+        f = self._form()
+        mm = PMainMenu(f)
+        file_menu = PMenuItem(mm)      # empty caption at this point
+        new_item = PMenuItem(file_menu)
+        save_item = PMenuItem(file_menu)
+        file_menu.caption = '&File'
+        new_item.caption = '&New'
+        save_item.caption = '&Save'
+        self.assertEqual(file_menu.caption, '&File')
+        self.assertEqual(new_item.caption, '&New')
+        self.assertEqual(len(mm.widget._menus), 1)
+        self.assertEqual(mm.widget._menus[0][1], '&File')
+        clicked = []
+        new_item._wx_item  # leaf item exists
+        f.close()
+
     def test_line_coordinates(self):
         f = self._form()
         l = PLine(f)
