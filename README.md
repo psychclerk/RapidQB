@@ -40,12 +40,13 @@ The project currently provides **49+ GUI components** (P-prefixed: `PForm`, `PBu
 
 ## System Architecture
 
-The project consists of four major pillars:
+The project consists of five major pillars:
 
-1. **The Transpiler Backend (`compiler/`)** — Fully parses BASIC syntax through a multi-pass pipeline.
-2. **The Python Runtime (`rp_runtime/`)** — P-prefixed component library mapping to Python's Tkinter, plus networking, databases, and Python-native extensions.
+1. **The Transpiler Backend (`compiler/`)** — Fully parses BASIC syntax through a multi-pass pipeline, including a direct tree-walking interpreter (`compiler/interpreter.py`).
+2. **The Python Runtime (`rp_runtime/`)** — P-prefixed component library mapping to wxPython (DPI-aware), plus networking, databases, and Python-native extensions.
 3. **The CLI (`compile.py`)** — Command-line interface to transpile and optionally run `.rp` files.
-4. **The IDE (`examples/ide.rp`)** — A fully functional visual designer built in RapidP, proving the transpiler's completeness.
+4. **The Interpreter (`rapidp.py`)** — Monolithic single-command interpreter: `python rapidp.py program.bas`.
+5. **The IDE (`examples/ide.rp`)** — A fully functional visual designer built in RapidP, proving the transpiler's completeness.
 
 ---
 
@@ -54,7 +55,7 @@ The project consists of four major pillars:
 ### Prerequisites
 
 - Python 3.10 or later
-- Tkinter (included with most Python distributions)
+- wxPython (installed via the requirements below)
 
 ### Steps
 
@@ -66,7 +67,7 @@ pip install -r requirements.txt
 
 ### Optional Dependencies
 
-The core transpiler requires only `pymysql`, `tkhtmlview`, `pygame`, `pillow`, and `pyinstaller`. For the Python-specific extension components, install the optional packages:
+The core requires `wxPython` plus `pymysql`, `pygame`, `pillow`, and `pyinstaller`. For the Python-specific extension components, install the optional packages:
 
 ```bash
 pip install numpy matplotlib pandas
@@ -83,7 +84,13 @@ Create `hello.rp`:
 PRINT "Hello, World!"
 ```
 
-Transpile and run:
+Run it directly with the monolithic interpreter (accepts `.rp` and `.bas` files):
+```bash
+python3 rapidp.py hello.rp
+python3 rapidp.py sample.bas
+```
+
+Or transpile and run:
 ```bash
 python3 compile.py hello.rp -r
 ```
@@ -93,6 +100,22 @@ python3 compile.py hello.rp -r
 ```bash
 python3 compile.py hello.rp -o hello.py
 ```
+
+### The Monolithic Interpreter
+
+`rapidp.py` runs programs directly — it reuses the compiler front end (preprocessor, lexer, parser) and executes the AST against the same runtime the transpiled code uses, so behavior is identical to `compile.py -r`:
+
+```bash
+python3 rapidp.py program.rp            # or program.bas
+python3 rapidp.py program.rp arg1 arg2  # extra args are exposed via COMMAND$
+python3 rapidp.py program.rp --encoding latin-1
+```
+
+| Flag | Description |
+|------|-------------|
+| `<source>` | Source file (`.rp` or `.bas`) |
+| `--encoding` | Source file encoding (default: `utf-8`) |
+| trailing args | Passed to the program via `COMMAND$` |
 
 ### Launch the IDE
 
@@ -151,7 +174,7 @@ The transpiler injects `from rp_runtime.<module> import *` into generated Python
 
 ### GUI Components
 
-Powered by Python's built-in `tkinter`, the runtime provides **49+ component classes** organized hierarchically from `PObject` → `PWidget` → specific components.
+Powered by **wxPython** (natively DPI-aware — forms keep their designed proportions on scaled/HiDPI displays), the runtime provides **49+ component classes** organized hierarchically from `PObject` → `PWidget` → specific components.
 
 #### Forms & Containers
 
@@ -237,7 +260,7 @@ Powered by Python's built-in `tkinter`, the runtime provides **49+ component cla
 
 #### Event Handling
 
-Components support event handlers that map directly to Tkinter bindings:
+Components support event handlers that map directly to wxWidgets event bindings:
 
 ```basic
 CREATE Form1 AS PForm
@@ -678,13 +701,14 @@ Form1.ShowModal
 
 ## Test Suite
 
-The project includes a comprehensive test suite with **170+ tests** covering all subsystems:
+The project includes a comprehensive test suite with **240+ tests** covering all subsystems:
 
 ```bash
 # Run all tests
 python3 -m pytest tests/ -q
 
 # Run specific test modules
+python3 -m pytest tests/test_interpreter.py -v
 python3 -m pytest tests/test_builtins.py -v
 python3 -m pytest tests/test_codegen.py -v
 python3 -m pytest tests/test_network.py -v
@@ -695,12 +719,16 @@ python3 -m pytest tests/test_pycomponents.py -v
 |-------------|----------|
 | `test_lexer.py` | Tokenization of all RapidP token types |
 | `test_parser.py` | AST generation for all language constructs |
+| `test_interpreter.py` | Monolithic interpreter: statements, subs/functions, UDTs, CREATE, CLI, transpiler parity |
 | `test_codegen.py` / `test_codegen_extended.py` | Python code generation, component registry, `$APPTYPE` |
 | `test_builtins.py` / `test_builtins_extended.py` | All 100+ built-in functions |
 | `test_directives.py` | `$DEFINE`, `$IFDEF`, `$MACRO`, `$APPTYPE`, line preservation |
-| `test_gui.py` | GUI component creation and event handling |
+| `test_gui.py` | wxPython GUI component creation and event handling |
+| `test_gui_integration.py` | GUI + pycomponents integration (grids, images, plots) |
 | `test_network.py` | PSocket, PServerSocket, PHTTP |
 | `test_pycomponents.py` | PNumPy, PMatPlotLib, PPandas |
+
+> GUI tests run against real wxPython when available; in headless environments an in-memory wx emulation (`tests/wx_stubs.py`, installed by `tests/conftest.py`) is used so the component logic is still exercised.
 
 ---
 
@@ -708,9 +736,10 @@ python3 -m pytest tests/test_pycomponents.py -v
 
 - Transpiler expects strict block encapsulation for multi-line `IF…THEN` (must have `END IF`).
 - Runtime component classes must have lowercase aliases in `gui.py` to match the `gui_types` lowercasing rule (e.g., `pform = PForm`).
-- Global dependencies are resolved at the start of `SUB` blocks during code generation. Avoid deep nesting that obscures global modification scope.
-- New GUI components should inherit from `PWidget` (or `PObject` for non-visual) and be added to the `COMPONENT_REGISTRY` in `codegen.py`.
+- New GUI components should inherit from `PWidget` (or `PObject` for non-visual) and be added to the `COMPONENT_REGISTRY` in `codegen.py` — and implemented in both the wx GUI runtime (`gui.py`) and the interpreter's component lookup (automatic via class names).
+- GUI geometry values are authored in 96-DPI design units; convert through `_dip()`/`_undip()` when touching wx coordinates so the DPI-aware scaling stays consistent.
 - The `codegen.py` file has two `gui_types` maps (around lines 764 and 1266) — both must be updated when adding components.
+- Language semantics for the interpreter mirror the codegen output; when changing codegen behavior, update `compiler/interpreter.py` and the parity test in `tests/test_interpreter.py`.
 
 ---
 

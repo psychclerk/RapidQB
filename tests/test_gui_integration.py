@@ -26,12 +26,10 @@ except ImportError:
     HAS_PANDAS = False
 
 try:
-    import tkinter as tk
-    from rp_runtime.gui import get_root
-    _root = get_root()  # Use the runtime's root to avoid multi-root conflicts
-    HAS_TK = True
+    import wx  # noqa: F401 (conftest.py installs the headless stub if needed)
+    HAS_WX = True
 except Exception:
-    HAS_TK = False
+    HAS_WX = False
 
 from rp_runtime.pycomponents import PNumPy, PMatPlotLib, PPandas
 
@@ -40,7 +38,7 @@ from rp_runtime.pycomponents import PNumPy, PMatPlotLib, PPandas
 # PPandas -> PStringGrid integration
 # ---------------------------------------------------------------------------
 @unittest.skipUnless(HAS_PANDAS, "pandas not installed")
-@unittest.skipUnless(HAS_TK, "tkinter not available")
+@unittest.skipUnless(HAS_WX, "tkinter not available")
 class TestPandasToStringGrid(unittest.TestCase):
     """Test populating a PStringGrid from PPandas data."""
 
@@ -262,7 +260,7 @@ class TestNumPyMatPlotLibPlotGeneration(unittest.TestCase):
 
 @unittest.skipUnless(HAS_NUMPY, "numpy not installed")
 @unittest.skipUnless(HAS_MATPLOTLIB, "matplotlib not installed")
-@unittest.skipUnless(HAS_TK, "tkinter not available")
+@unittest.skipUnless(HAS_WX, "tkinter not available")
 class TestMatPlotLibToImage(unittest.TestCase):
     """Test loading PMatPlotLib plots into PImage component."""
 
@@ -392,7 +390,7 @@ class TestNumPyPandasIntegration(unittest.TestCase):
 # Full pipeline: PNumPy -> PMatPlotLib -> PImage + PPandas -> PStringGrid
 # ---------------------------------------------------------------------------
 @unittest.skipUnless(HAS_NUMPY and HAS_MATPLOTLIB and HAS_PANDAS, "requires numpy+matplotlib+pandas")
-@unittest.skipUnless(HAS_TK, "tkinter not available")
+@unittest.skipUnless(HAS_WX, "tkinter not available")
 class TestFullPipeline(unittest.TestCase):
     """End-to-end integration: data generation, visualization, and grid display."""
 

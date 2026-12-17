@@ -4,8 +4,6 @@ import glob
 import math
 import random
 import builtins
-import tkinter as tk
-from tkinter import messagebox
 import platform
 import array
 import time
@@ -22,18 +20,21 @@ try:
 except ImportError:
     winsound = None
 
-_tk_root = None
+def _wx_message(message, caption="Message", style=None):
+    """Show a native message box via wx. Falls back to the console when
+    no GUI toolkit is available (e.g. $APPTYPE CONSOLE programs)."""
+    try:
+        import wx
+        if style is None:
+            style = wx.OK | wx.ICON_INFORMATION
+        wx.MessageBox(str(message), str(caption), style)
+    except Exception:
+        print(f"{caption}: {message}")
 
-def get_tk_root():
-    global _tk_root
-    if _tk_root is None:
-         _tk_root = tk.Tk()
-         _tk_root.withdraw()
-    return _tk_root
 
 def showmessage(msg: str):
-    get_tk_root()
-    messagebox.showinfo("Message", str(msg))
+    _wx_message(msg, "Message")
+
 
 def rp_print(*args, **kwargs):
     """Replacement for RapidP PRINT statement."""
@@ -549,8 +550,11 @@ def initarray(arr, *values):
 def doevents():
     """DOEVENTS: process pending GUI events."""
     try:
-        if _tk_root is not None:
-            _tk_root.update()
+        import wx
+        app = wx.GetApp()
+        if app is not None:
+            app.ProcessPendingEvents()
+            app.Yield(True)
     except Exception:
         pass
 
@@ -577,28 +581,28 @@ def rgb(r, g, b):
 
 def messagebox_func(hwnd, text, caption, flags=0):
     """MESSAGEBOX: Windows-style message box. Returns button ID."""
-    get_tk_root()
+    import wx
     flags = int(flags)
     # MB_OK=0, MB_OKCANCEL=1, MB_YESNO=4, MB_YESNOCANCEL=3
     if flags == 4:  # MB_YESNO
-        result = messagebox.askyesno(str(caption), str(text))
-        return 6 if result else 7  # IDYES=6, IDNO=7
+        result = wx.MessageBox(str(text), str(caption), wx.YES_NO | wx.ICON_QUESTION)
+        return 6 if result == wx.YES else 7  # IDYES=6, IDNO=7
     elif flags == 1:  # MB_OKCANCEL
-        result = messagebox.askokcancel(str(caption), str(text))
-        return 1 if result else 2  # IDOK=1, IDCANCEL=2
+        result = wx.MessageBox(str(text), str(caption), wx.OK | wx.CANCEL | wx.ICON_QUESTION)
+        return 1 if result == wx.OK else 2  # IDOK=1, IDCANCEL=2
     elif flags == 3:  # MB_YESNOCANCEL
-        result = messagebox.askyesnocancel(str(caption), str(text))
-        if result is True: return 6
-        if result is False: return 7
+        result = wx.MessageBox(str(text), str(caption),
+                               wx.YES_NO | wx.CANCEL | wx.ICON_QUESTION)
+        if result == wx.YES: return 6
+        if result == wx.NO: return 7
         return 2  # IDCANCEL
     else:  # MB_OK
-        messagebox.showinfo(str(caption), str(text))
+        _wx_message(text, caption)
         return 1
 
 def messagedlg(text, dlg_type=0, buttons=0, help_ctx=0):
     """MESSAGEDLG: Delphi-style message dialog."""
-    get_tk_root()
-    messagebox.showinfo("Message", str(text))
+    _wx_message(text, "Message")
     return 1
 
 def run_func(command):

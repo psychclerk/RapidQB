@@ -56,7 +56,8 @@
 
 ```
 compile.py              — CLI entry point (transpile & optionally run)
-compiler/               — Transpiler backend (lexer, parser, AST, codegen, preprocessor, errors)
+rapidp.py               — Monolithic interpreter entry point (run .rp/.bas directly)
+compiler/               — Transpiler backend (lexer, parser, AST, codegen, preprocessor, errors, interpreter)
 rp_runtime/             — Python runtime library (builtins, GUI, database, network, pycomponents)
 examples/               — Demo and test .rp programs
 tests/                  — pytest test suite (170+ tests)
@@ -84,18 +85,22 @@ python3 compile.py <file.rp> [-o output.py] [-r] [--encoding ENCODING] [--json-e
 The compilation pipeline (in `compile.py`'s `compile_code()`) is:
 
 ```
-Source (.rp)
+Source (.rp / .bas)
     ↓
 Preprocessor (preprocessor.py)  — $INCLUDE, $DEFINE, $IFDEF, $MACRO expansion
     ↓
 Lexer (lexer.py)                — Tokenization into Token stream
     ↓
 Parser (parser.py)              — Recursive-descent → AST (ProgramNode)
-    ↓
-CodeGenerator (codegen.py)      — AST traversal → Python 3 source string
-    ↓
-Output (.py)
+    ↓                       ↓
+CodeGenerator (codegen.py)  Interpreter (interpreter.py)
+    ↓                       ↓
+Output (.py)                Direct execution (rapidp.py)
 ```
+
+The same AST feeds two backends: the transpiler (`compile.py`) emits
+Python source, and the tree-walking interpreter (`rapidp.py`) executes
+it directly against the runtime. Both share identical semantics.
 
 **Key design decisions:**
 - The parser is a **single-pass recursive-descent** parser — no separate semantic analysis pass.
@@ -735,7 +740,7 @@ All runtime modules are in `rp_runtime/` and are imported via `from rp_runtime.<
 
 ### 6.2 GUI (`rp_runtime/gui.py`)
 
-**3235 lines.** The largest runtime file. Implements 49+ Tkinter-based GUI components.
+The largest runtime file. Implements 49+ DPI-aware wxPython-based GUI components.
 
 **Class hierarchy:**
 ```
@@ -756,7 +761,7 @@ def onclick(self, handler):
         self._widget.bind("<Button-1>", lambda e: handler())
 ```
 
-**Parent-child relationship:** Components accept `parent=` in constructor. Visual components create their Tkinter widget in `_build_widget()`, called from constructor or when parent is set.
+**Parent-child relationship:** Components accept `parent=` in constructor. Visual components create their wx widget in the constructor and parent/re-parent through wx.
 
 ### 6.3 Database (`rp_runtime/database.py`)
 
@@ -856,7 +861,7 @@ NEXT i                          →      rp_print(i)
 5. **String suffix stripping** — `LEFT$()` becomes `left()`, `STR$()` becomes `str_func()`.
 
 ### Runtime Gotchas
-1. **Tkinter root window.** `builtins.py` creates a hidden `tk.Tk()` root on first `showmessage()` call. GUI components in `gui.py` may also create one. Multiple roots can cause issues.
+1. **wx application singleton.** `rp_runtime/gui.py` owns a single hidden root window and one `wx.App` instance; dialogs and GUI builtins (`showmessage`, `messagebox`, `doevents`) reuse it lazily.
 2. **Global statement in SUBs/FUNCTIONs.** Every global variable is declared `global` in every SUB/FUNCTION. This can be verbose but is correct for RapidP's flat scoping model.
 3. **PImage.loadfromplot(plt)** — expects a `PMatPlotLib` instance; calls `plt.saveto_buffer()` internally.
 4. **PStringGrid.AddRow** — takes variable positional string args. Column count must be set first.
