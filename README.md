@@ -600,10 +600,11 @@ python3 codeeditor.py                 # empty editor
 python3 codeeditor.py program.rp     # open a file initially
 ```
 
-- Syntax-highlighted editing (wx `StyledTextCtrl`, plain-text fallback on Scintilla 5.x builds)
-- File menu: New / Open / Save / Save As (`.rp` / `.bas`), with dirty-state tracking and unsaved-changes prompts
-- **F5** (or Run menu) runs the current program through the monolithic interpreter (`rapidp.py`), streaming stdout/stderr into an output console without blocking the UI
-- Status bar with line/column, close vetoing, autocomplete for RapidQB keywords
+- Syntax-highlighted editing (wx `StyledTextCtrl`; container-based highlighting on Scintilla 5.x / wx 3.3+ builds, classic `STC_LEX_BASIC` otherwise)
+- **Function navigator on the right**: a live list of every `SUB`/`FUNCTION` in the file (debounced refresh), click an entry to jump to it
+- **Search bar above the navigator**: filters the function list as you type; **Enter** jumps to the next in-file match (wrapping around the document)
+- **F5** (or Run menu) runs the current program through the monolithic interpreter (`rapidp.py`) **detached — in its own console/window, with no output capturing**
+- Status bar with line/column, close vetoing, autocomplete for RapidQB keywords, Ctrl+S save / Ctrl+N new
 
 ### The Self-Hosted Code Editor (`examples/codeeditor.rp`)
 
@@ -615,7 +616,8 @@ python3 rapidp.py examples/codeeditor.rp [program.rp]
 
 - Menu bar (File: New/Open/Save/Save As/Exit, Run: F5, Help: About) built with `PMainMenu`/`PMenuItem` (including the `"-"` separator idiom)
 - `PCodeEditor` with syntax highlighting and keyword autocomplete (`Font.Name`/`Font.Size` chains inside `CREATE` blocks)
-- F5 (via `OnKeyDown`, VK_F5) saves and runs the program through `rapidp.py`, capturing output via shell redirection into a `PRichEdit` console
+- Function navigator + search bar on the right panel (`PEdit` + `PListBox`): live `SUB`/`FUNCTION` list with type-ahead filtering, click to jump, Enter to find in file
+- F5 (via `OnKeyDown`, VK_F5) saves and launches the program **detached** through `rapidp.py` in its own console (`start` on Windows, backgrounded shell on POSIX) — no output capturing
 - COMMAND$ opens the file passed on the command line; dirty-state tracking in the title
 
 ---

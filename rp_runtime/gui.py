@@ -1876,6 +1876,14 @@ class PCodeEditor(PWidget):
                  "PLINE PHTML PMIDI PFILELISTBOX PLISTVIEW PTREEVIEW PSPLITTER PTRACKBAR "
                  "PSCROLLBOX PPOPUPMENU PINI PMEMORYSTREAM PSTRINGLIST PPRINTER")
 
+    # container-lexer style ids (used when STC_LEX_* is unavailable)
+    _STYLE_DEFAULT = 0
+    _STYLE_KEYWORD = 1
+    _STYLE_STRING = 2
+    _STYLE_COMMENT = 3
+    _STYLE_NUMBER = 4
+    _STYLE_TYPE = 5
+
     def __init__(self, parent=None):
         super().__init__(parent)
         p = self._parent_window()
@@ -1893,6 +1901,7 @@ class PCodeEditor(PWidget):
         base_style = "face:Courier New,size:11,fore:#D4D4D4,back:#1E1E1E"
         # Scintilla 5.x (wxWidgets 3.3+) removed the STC_LEX_* lexer
         # constants; degrade to plain styling when they are unavailable.
+        self._container_lexing = False
         lex_basic = getattr(stc, 'STC_LEX_BASIC', None)
         if lex_basic is not None:
             w.SetLexer(lex_basic)
@@ -1910,8 +1919,13 @@ class PCodeEditor(PWidget):
                 if style_id is not None:
                     w.StyleSetSpec(style_id, spec)
         else:
+            # Container-based highlighting (Scintilla 5.x / wx 3.3+ builds)
+            self._container_lexing = True
+            w.SetLexer(stc.STC_LEX_CONTAINER)
             w.StyleSetSpec(stc.STC_STYLE_DEFAULT, base_style)
             w.StyleClearAll()
+            self._define_container_styles()
+            w.Bind(stc.EVT_STC_STYLENEEDED, self._on_style_needed)
         w.SetCaretForeground(wx.WHITE)
         w.SetSelBackground(True, wx.Colour(0x26, 0x4F, 0x78))
         margin_number = getattr(stc, 'STC_MARGIN_NUMBER', 1)
@@ -1948,6 +1962,96 @@ class PCodeEditor(PWidget):
                    if wd.lower().startswith(root.lower()) and wd.lower() != root.lower()]
         if matches:
             self.widget.AutoCompShow(len(root), ' '.join(matches))
+
+    def _define_container_styles(self):
+        w = self.widget
+        styles = {
+            self._STYLE_KEYWORD: "fore:#569CD6,bold",
+            self._STYLE_STRING: "fore:#CE9178",
+            self._STYLE_COMMENT: "fore:#6A9955,italic",
+            self._STYLE_NUMBER: "fore:#B5CEA8",
+            self._STYLE_TYPE: "fore:#4EC9B0",
+        }
+        for style_id, spec in styles.items():
+            w.StyleSetSpec(style_id, spec)
+
+    _KW_RE = None
+
+    def _compile_highlight_patterns(self):
+        import re
+        cls = PCodeEditor
+        cls._KW_RE = re.compile(
+            r'\b(SUB|FUNCTION|END|CREATE|IF|THEN|ELSE|ELSEIF|DIM|AS|CONST|DECLARE|'
+            r'IMPORT|FROM|TYPE|WITH|SELECT|CASE|DO|LOOP|UNTIL|WHILE|WEND|EXIT|NOT|AND|'
+            r'OR|XOR|MOD|FOR|NEXT|TO|STEP|BYREF|BYVAL|RETURN|GOTO|GOSUB|PRINT|INPUT|'
+            r'OPEN|CLOSE|WRITE|APPEND|OUTPUT|BINARY|CALL|TRUE|FALSE)\b', re.IGNORECASE)
+        cls._TYPE_RE = re.compile(r'\bP[A-Z][A-Za-z0-9]*\b')
+        cls._NUM_RE = re.compile(r'\b\d+(?:\.\d+)?\b')
+        cls._STR_RE = re.compile(r'"[^"\n]*"')
+
+    def _on_style_needed(self, event):
+        """Container-lexer highlighting: style from the last styled
+        position to the end of the modified text."""
+        if PCodeEditor._KW_RE is None:
+            self._compile_highlight_patterns()
+        w = self.widget
+        try:
+            first_line = w.LineFromPosition(w.GetEndStyled())
+            last_line = w.LineFromPosition(w.GetTextLength())
+        except Exception:
+            return
+        for line_no in range(first_line, last_line + 1):
+            try:
+                self._style_line(line_no)
+            except Exception:
+                pass
+
+    def _style_line(self, line_no):
+        w = self.widget
+        pos = w.PositionFromLine(line_no)
+        text = w.GetLine(line_no)
+        if not text:
+            return
+        w.StartStyling(pos)
+        w.SetStyling(len(text), self._STYLE_DEFAULT)
+
+        occupied = bytearray(len(text))
+        for m in self._STR_RE.finditer(text):
+            w.StartStyling(pos + m.start())
+            w.SetStyling(m.end() - m.start(), self._STYLE_STRING)
+            for i in range(m.start(), m.end()):
+                occupied[i] = 1
+        ci = text.find("'")
+        while ci != -1 and occupied[ci]:
+            ci = text.find("'", ci + 1)
+        if ci != -1:
+            w.StartStyling(pos + ci)
+            w.SetStyling(len(text) - ci, self._STYLE_COMMENT)
+            for i in range(ci, len(text)):
+                occupied[i] = 1
+        for m in self._NUM_RE.finditer(text):
+            if not any(occupied[m.start():m.end()]):
+                w.StartStyling(pos + m.start())
+                w.SetStyling(m.end() - m.start(), self._STYLE_NUMBER)
+        for m in self._KW_RE.finditer(text):
+            if not any(occupied[m.start():m.end()]):
+                w.StartStyling(pos + m.start())
+                w.SetStyling(m.end() - m.start(), self._STYLE_KEYWORD)
+        for m in self._TYPE_RE.finditer(text):
+            if not any(occupied[m.start():m.end()]):
+                w.StartStyling(pos + m.start())
+                w.SetStyling(m.end() - m.start(), self._STYLE_TYPE)
+
+    def getsubs(self):
+        """Return [(name, line_number)] for each SUB/FUNCTION in the text,
+        in source order (navigator support)."""
+        import re
+        result = []
+        for i, line in enumerate(self.text.split('\n'), 1):
+            m = re.match(r'\s*(SUB|FUNCTION)\s+(\w+)', line, re.IGNORECASE)
+            if m:
+                result.append((m.group(2), i))
+        return result
 
     @property
     def text(self): return self.widget.GetText() if _wx_stc else self.widget.GetValue()
@@ -2051,7 +2155,7 @@ class PCodeEditor(PWidget):
         return ','.join(names)
 
     @property
-    def line(self): return self.widget.GetCurrentLine() + 1 if _wx_stc else 1
+    def line(self): return self.widget.GetCurrentLine() + 1
     @property
     def linecount(self):
         if _wx_stc:

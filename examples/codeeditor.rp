@@ -12,8 +12,8 @@ $APPTYPE GUI
 ' --- State ---
 DIM CurrentFile AS STRING
 DIM IsDirty AS INTEGER
-DIM RunOutputFile AS STRING
 DIM EditorReady AS INTEGER
+DIM SubCount AS INTEGER
 
 ' --- Main window ---
 CREATE EditorForm AS PFORM
@@ -67,7 +67,7 @@ CREATE EditorForm AS PFORM
     CREATE CodeEdit AS PCODEEDITOR
         Left = 0
         Top = 0
-        Width = 980
+        Width = 872
         Height = 620
         Font.Name = "Consolas"
         Font.Size = 11
@@ -75,20 +75,28 @@ CREATE EditorForm AS PFORM
         OnKeyDown = EditorKey
     END CREATE
 
-    CREATE OutputBox AS PRICHEDIT
-        Left = 0
-        Top = 624
-        Width = 980
-        Height = 56
-        ReadOnly = 1
-        Font.Name = "Consolas"
-        Font.Size = 10
+    ' === Right panel: function search + navigator ===
+    CREATE NavSearch AS PEDIT
+        Left = 880
+        Top = 8
+        Width = 204
+        Height = 24
+        OnChange = NavSearchChanged
+        OnKeyDown = NavSearchKey
+    END CREATE
+
+    CREATE NavList AS PLISTBOX
+        Left = 880
+        Top = 40
+        Width = 204
+        Height = 640
+        OnClick = NavClicked
     END CREATE
 
     CREATE StatusLine AS PLABEL
         Left = 0
         Top = 684
-        Width = 980
+        Width = 872
         Height = 20
         Caption = "Ready - F5 runs the current program"
     END CREATE
@@ -97,12 +105,12 @@ CREATE EditorForm AS PFORM
 END CREATE
 
 ' --- Initialization ---
-RunOutputFile = "_editor_output.txt"
 EditorReady = 1
 
 IF COMMAND$ <> "" THEN
     OpenFile(COMMAND$)
 END IF
+RefreshNavigator
 
 ' ============================================================
 ' Handlers
@@ -134,15 +142,20 @@ END SUB
 SUB EditorKey(KeyCode AS INTEGER, Shift AS INTEGER)
     IF KeyCode = 116 THEN
         DoRun
+    ELSEIF KeyCode = 83 AND (Shift AND 2) = 2 THEN
+        DoSave
     END IF
     SetStatus("Ln " + STR$(CodeEdit.Line) + ", Col " + STR$(CodeEdit.CaretX + 1))
 END SUB
 
 SUB FormResized
-    CodeEdit.Width = EditorForm.Width
-    OutputBox.Width = EditorForm.Width
-    OutputBox.Height = EditorForm.Height - 96
-    StatusLine.Width = EditorForm.Width
+    CodeEdit.Width = EditorForm.Width - 228
+    NavSearch.Left = CodeEdit.Width + 8
+    NavList.Left = CodeEdit.Width + 8
+    NavSearch.Width = EditorForm.Width - NavSearch.Left - 16
+    NavList.Width = NavSearch.Width
+    NavList.Height = EditorForm.Height - 48
+    StatusLine.Width = CodeEdit.Width
     StatusLine.Top = EditorForm.Height - 22
 END SUB
 
@@ -152,6 +165,7 @@ SUB DoNew
     CurrentFile = ""
     IsDirty = 0
     UpdateTitle
+    RefreshNavigator
     SetStatus("New program")
 END SUB
 
@@ -185,6 +199,7 @@ SUB OpenFile(Filename AS STRING)
     CurrentFile = Filename
     IsDirty = 0
     UpdateTitle
+    RefreshNavigator
     SetStatus("Opened " + Filename)
 END SUB
 
@@ -253,7 +268,7 @@ SUB DoExit
     END IF
 END SUB
 
-' --- Run (F5) ---
+' --- Run (F5): detached, no output capture ---
 
 SUB DoRun
     DIM q AS STRING
@@ -264,38 +279,103 @@ SUB DoRun
     IF IsDirty = 1 THEN
         IF SaveCurrent() = 0 THEN EXIT SUB
     END IF
-    SetStatus("Running " + CurrentFile + " ...")
-    OutputBox.Text = ""
-    ' Run through the monolithic interpreter, capturing output to a file
-    ' (the redirect works in both Windows cmd and POSIX shells)
+    SetStatus("Launched " + CurrentFile)
+    ' Run detached in its own console/window; output is NOT captured
     q = CHR$(34)
-    SHELL("python rapidp.py " + q + CurrentFile + q + " > " + q + RunOutputFile + q + " 2>&1")
-    ShowRunOutput
+    IF ENVIRON$("OS") = "Windows_NT" THEN
+        SHELL("start " + q + q + " python rapidp.py " + q + CurrentFile + q)
+    ELSE
+        SHELL("python rapidp.py " + q + CurrentFile + q + " > /dev/null 2>&1 &")
+    END IF
 END SUB
 
-SUB ShowRunOutput
-    DIM f AS PFileStream
-    DIM content AS STRING
-    DIM line AS STRING
-    IF FILEEXISTS(RunOutputFile) = 0 THEN
-        SetStatus("Run produced no output")
-        EXIT SUB
+' --- Function navigator (right panel) ---
+
+SUB RefreshNavigator
+    DIM n AS INTEGER
+    DIM total AS INTEGER
+    DIM lineText AS STRING
+    DIM upperLine AS STRING
+    DIM name AS STRING
+    DIM filter AS STRING
+    DIM p AS INTEGER
+    filter = UCASE$(NavSearch.Text)
+    total = TALLY(CodeEdit.Text, CHR$(10)) + 1
+    NavList.Clear
+    SubCount = 0
+    FOR n = 1 TO total
+        lineText = FIELD$(CodeEdit.Text, CHR$(10), n)
+        upperLine = UCASE$(TRIM$(lineText))
+        IF LEFT$(upperLine, 4) = "SUB " THEN
+            name = TRIM$(MID$(lineText, 5))
+        ELSEIF LEFT$(upperLine, 9) = "FUNCTION " THEN
+            name = TRIM$(MID$(lineText, 10))
+        ELSE
+            name = ""
+        END IF
+        IF name <> "" THEN
+            p = INSTR(name, "(")
+            IF p > 0 THEN name = LEFT$(name, p - 1)
+            p = INSTR(UCASE$(name), " AS ")
+            IF p > 0 THEN name = LEFT$(name, p - 1)
+            name = TRIM$(name)
+            IF name <> "" THEN
+                SubCount = SubCount + 1
+                IF filter = "" OR INSTR(UCASE$(name), filter) > 0 THEN
+                    NavList.AddItems(name + "  :" + STR$(n))
+                END IF
+            END IF
+        END IF
+    NEXT n
+    IF SubCount = 1 THEN
+        SetStatus("1 function")
+    ELSE
+        SetStatus(STR$(SubCount) + " functions")
     END IF
-    f = PFileStream()
-    f.Open(RunOutputFile, 0)
-    content = ""
-    WHILE f.EOF() = 0
-        line = f.ReadLine()
-        content = content + line + CHR$(13) + CHR$(10)
-    WEND
-    f.Close()
-    KILL(RunOutputFile)
-    OutputBox.Text = content
-    SetStatus("Finished " + CurrentFile)
+END SUB
+
+SUB NavSearchChanged
+    RefreshNavigator
+END SUB
+
+SUB NavSearchKey(KeyCode AS INTEGER, Shift AS INTEGER)
+    IF KeyCode = 13 THEN
+        JumpToFirstMatch
+    ELSEIF KeyCode = 116 THEN
+        DoRun
+    END IF
+END SUB
+
+SUB JumpToFirstMatch
+    DIM n AS INTEGER
+    DIM total AS INTEGER
+    DIM lineText AS STRING
+    DIM needle AS STRING
+    needle = UCASE$(NavSearch.Text)
+    IF needle = "" THEN EXIT SUB
+    total = TALLY(CodeEdit.Text, CHR$(10)) + 1
+    FOR n = 1 TO total
+        lineText = UCASE$(FIELD$(CodeEdit.Text, CHR$(10), n))
+        IF INSTR(lineText, needle) > 0 THEN
+            CodeEdit.GotoLine(n)
+            SetStatus("Found at line " + STR$(n))
+            EXIT SUB
+        END IF
+    NEXT n
+    SetStatus("Not found: " + NavSearch.Text)
+END SUB
+
+SUB NavClicked
+    DIM entry AS STRING
+    DIM name AS STRING
+    IF NavList.ItemIndex < 0 THEN EXIT SUB
+    entry = NavList.Item(NavList.ItemIndex)
+    name = FIELD$(entry, " ", 1)
+    CodeEdit.GotoSub(name)
 END SUB
 
 SUB DoAbout
-    SHOWMESSAGE "RapidQB Code Editor (written in RapidQB)" + CHR$(13) + CHR$(10) + "F5 runs the current program via rapidp.py"
+    SHOWMESSAGE "RapidQB Code Editor (written in RapidQB)" + CHR$(13) + CHR$(10) + "F5 runs detached via rapidp.py" + CHR$(13) + CHR$(10) + "Function navigator + search on the right"
 END SUB
 
 ' ============================================================

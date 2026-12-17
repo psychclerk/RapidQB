@@ -446,6 +446,12 @@ class Window(EvtHandler):
         self._destroyed = False
         self._capture = False
         self._children = []
+
+    def GetTopLevelParent(self):
+        node = self
+        while getattr(node, '_parent', None) is not None:
+            node = node._parent
+        return node
         if parent is not None:
             parent._children.append(self)
 
@@ -795,7 +801,10 @@ class TextCtrl(Control):
         lines = self._value.split('\n')
         return lines[line] if 0 <= line < len(lines) else ''
     def XYToPosition(self, x, y):
-        return 0
+        y = max(0, int(y))
+        lines = self._value.split('\n')
+        pos = sum(len(l) + 1 for l in lines[:y])
+        return pos + max(0, int(x))
     def SetModified(self, mod): pass
 
 
