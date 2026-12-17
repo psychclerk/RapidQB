@@ -11,14 +11,18 @@ import datetime
 import re
 
 try:
-    import pygame
-except ImportError:
-    pygame = None
-
-try:
     import winsound
 except ImportError:
     winsound = None
+
+
+def _get_pygame():
+    """Import pygame lazily — only when audio features are used."""
+    try:
+        import pygame
+        return pygame
+    except ImportError:
+        return None
 
 def _wx_message(message, caption="Message", style=None):
     """Show a native message box via wx. Falls back to the console when
@@ -333,6 +337,7 @@ def vartype(var):
 def sound(freq, duration=1000):
     freq = int(freq)
     duration = int(duration)
+    pygame = _get_pygame()
     try:
         if pygame:
             if not pygame.mixer.get_init():
@@ -561,6 +566,7 @@ def doevents():
 def playwav(filename, flags=0):
     """PLAYWAV: play a WAV file."""
     filename = str(filename)
+    pygame = _get_pygame()
     try:
         if platform.system() == "Darwin":
             import subprocess

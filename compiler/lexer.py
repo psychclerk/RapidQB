@@ -44,6 +44,7 @@ class TokenType(Enum):
     GOTO = auto()
     GOSUB = auto()
     IMPORT = auto() # Our custom external Python import keyword
+    FROM = auto()   # FROM <module> IMPORT <name> [AS <alias>]
     CREATE = auto()
     CONST = auto()
     TYPE = auto()
@@ -163,6 +164,7 @@ class Lexer:
         'GOTO': TokenType.GOTO,
         'GOSUB': TokenType.GOSUB,
         'IMPORT': TokenType.IMPORT,
+        'FROM': TokenType.FROM,
         'CREATE': TokenType.CREATE,
         'CONST': TokenType.CONST,
         'TYPE': TokenType.TYPE,

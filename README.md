@@ -67,7 +67,7 @@ pip install -r requirements.txt
 
 ### Optional Dependencies
 
-The core requires `wxPython` plus `pymysql`, `pygame`, `pillow`, and `pyinstaller`. For the Python-specific extension components, install the optional packages:
+The core requires `wxPython` plus `pymysql`, `pillow`, and `pyinstaller`. `pygame` is optional and loaded lazily — only when a program actually uses audio features (`SOUND`, `PLAYWAV`, `PMidi`) — so programs that don't need it run (and start) without it. For the Python-specific extension components, install the optional packages:
 
 ```bash
 pip install numpy matplotlib pandas
@@ -478,6 +478,34 @@ PRINT http.document
 | `getpage` / `post(data)` | HTTP GET / POST |
 | `document` | Response body |
 | `responseheaders` | Response headers dict |
+
+---
+
+### Importing Python Modules
+
+RapidP programs can import any Python module and use it directly:
+
+```basic
+IMPORT math AS m           ' -> import math as m
+IMPORT "json"              ' -> import json
+
+FROM math IMPORT sqrt AS root
+FROM "math" IMPORT pi, floor
+
+PRINT root(9)              ' 3.0
+PRINT pi                   ' 3.141592653589793
+PRINT m.floor(2.7)         ' 2 (member access on the alias)
+```
+
+| Syntax | Python equivalent |
+|--------|-------------------|
+| `IMPORT <module>` | `import <module>` |
+| `IMPORT <module> AS <alias>` | `import <module> as <alias>` |
+| `FROM <module> IMPORT <name>` | `from <module> import <name>` |
+| `FROM <module> IMPORT <name> AS <alias>` | `from <module> import <name> as <alias>` |
+| `FROM <module> IMPORT a AS x, b AS y` | `from <module> import a as x, b as y` |
+
+Module names may be quoted (`IMPORT "numpy" AS np`) or bare identifiers. `DECLARE SUB <name> LIB "<module>" ALIAS "<func>"` remains available as an alternative binding form.
 
 ---
 

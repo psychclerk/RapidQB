@@ -16,7 +16,8 @@ from compiler.ast_nodes import (
     MethodCallStatementNode, DimStatementNode, AssignmentNode, IfStatementNode,
     ForStatementNode, WhileStatementNode, DoLoopStatementNode,
     SelectCaseStatementNode, PrintStatementNode, SubroutineDefNode,
-    FunctionDefNode, CallStatementNode, ImportStatementNode, WithStatementNode,
+    FunctionDefNode, CallStatementNode, ImportStatementNode,
+    FromImportStatementNode, WithStatementNode,
     ReturnStatementNode, ExitStatementNode, DirectiveNode, ConstStatementNode,
     DeclareStatementNode, TypeStatementNode, BindStatementNode,
     CreateStatementNode,
@@ -218,7 +219,7 @@ class Interpreter:
                 self.global_names.add(_clean(stmt.name))
             elif isinstance(stmt, DeclareStatementNode):
                 self._register_declare(stmt)
-            elif isinstance(stmt, ImportStatementNode):
+            elif isinstance(stmt, (ImportStatementNode, FromImportStatementNode)):
                 self._register_import(stmt)
             elif isinstance(stmt, DirectiveNode):
                 self._process_directive(stmt)
@@ -243,6 +244,32 @@ class Interpreter:
 
     def _register_import(self, node):
         import importlib
+        if isinstance(node, FromImportStatementNode):
+            module_name = node.module_name
+            if module_name.startswith('"') and module_name.endswith('"'):
+                module_name = module_name[1:-1]
+            try:
+                module = importlib.import_module(module_name)
+            except Exception as exc:
+                raise RapidPRuntimeError(
+                    f"FROM-import: cannot import module '{module_name}': {exc}",
+                    node.line, node.column, self.file_path)
+            for name, alias in node.names:
+                name = name.strip('"')
+                bound = (alias or name).lower().strip('"')
+                member = getattr(module, name, None)
+                if member is None:
+                    try:
+                        sub = importlib.import_module(f"{module_name}.{name}")
+                        member = sub
+                    except Exception:
+                        raise RapidPRuntimeError(
+                            f"FROM-import: '{module_name}' has no attribute '{name}'",
+                            node.line, node.column, self.file_path)
+                self.runtime_ns[bound] = member
+                self.global_names.add(bound)
+            return
+
         module_name = node.module_name
         if module_name.startswith('"') and module_name.endswith('"'):
             module_name = module_name[1:-1]
@@ -270,8 +297,7 @@ class Interpreter:
     def _exec_statements(self, statements, env):
         for stmt in statements:
             if isinstance(stmt, (SubroutineDefNode, FunctionDefNode,
-                                 TypeStatementNode, DeclareStatementNode,
-                                 ImportStatementNode)):
+                                 TypeStatementNode)):
                 continue  # registered in the pre-pass
             self._exec(stmt, env)
 
@@ -627,6 +653,12 @@ class Interpreter:
 
     def exec_ImportStatementNode(self, node, env):
         self._register_import(node)
+
+    def exec_FromImportStatementNode(self, node, env):
+        self._register_import(node)
+
+    def exec_DeclareStatementNode(self, node, env):
+        self._register_declare(node)
 
     # ── SUB / FUNCTION execution ──────────────────────────────────────
     def _invoke_sub(self, node, args, call_node=None):

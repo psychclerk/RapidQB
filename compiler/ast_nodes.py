@@ -142,6 +142,12 @@ class ImportStatementNode(StatementNode):
     alias: Optional[str]
 
 @dataclass
+class FromImportStatementNode(StatementNode):
+    # FROM <module> IMPORT <name> [AS <alias>] [, <name> [AS <alias>]]...
+    module_name: str
+    names: List[tuple]  # list of (name, alias) — alias may be None
+
+@dataclass
 class WithStatementNode(StatementNode):
     obj: ExpressionNode
     body: List[StatementNode]

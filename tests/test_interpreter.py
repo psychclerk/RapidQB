@@ -368,6 +368,73 @@ class TestCreateBlocks(unittest.TestCase):
         interp.global_env.get('form').close()
 
 
+class TestPythonImports(unittest.TestCase):
+    """IMPORT ... AS ... and FROM ... IMPORT ... [AS ...] Python bridges."""
+
+    def test_lexer_from_token(self):
+        from compiler.lexer import TokenType
+        tokens = Lexer('FROM math IMPORT sqrt').tokenize()
+        self.assertEqual(tokens[0].type, TokenType.FROM)
+
+    def test_parser_from_import(self):
+        from compiler.ast_nodes import FromImportStatementNode
+        src = preprocess('FROM math IMPORT sqrt AS root, pi\n', '.')
+        program = Parser(Lexer(src).tokenize()).parse()
+        node = program.statements[0]
+        self.assertIsInstance(node, FromImportStatementNode)
+        self.assertEqual(node.module_name, 'math')
+        self.assertEqual(node.names, [('sqrt', 'root'), ('pi', None)])
+
+    def test_interpreter_from_import_alias(self):
+        out = run_source('FROM math IMPORT sqrt AS root\nPRINT root(9)\n')
+        self.assertEqual(out, "3.0\n")
+
+    def test_interpreter_from_import_multiple(self):
+        out = run_source('FROM math IMPORT sqrt, pi\nPRINT sqrt(16)\nPRINT pi > 3\n')
+        self.assertEqual(out, "4.0\nTrue\n")
+
+    def test_interpreter_module_alias_member_access(self):
+        out = run_source('IMPORT "math" AS m\nPRINT m.pi > 3\nPRINT m.floor(2.7)\n')
+        self.assertEqual(out, "True\n2\n")
+
+    def test_interpreter_from_import_missing_attr(self):
+        with self.assertRaises(RapidPRuntimeError):
+            run_source('FROM math IMPORT no_such_attr\n')
+
+    def test_interpreter_from_import_inside_sub(self):
+        out = run_source(
+            'SUB Calc\n  FROM math IMPORT sqrt\n  PRINT sqrt(25)\nEND SUB\n'
+            'Calc\n')
+        self.assertEqual(out, "5.0\n")
+
+    def test_codegen_from_import(self):
+        from compile import compile_code
+        py, _ = compile_code('FROM math IMPORT sqrt AS root\n', 't.rp')
+        self.assertIn('from math import sqrt as root', py)
+
+
+class TestLazyPygame(unittest.TestCase):
+    def test_builtins_import_does_not_load_pygame(self):
+        import subprocess
+        repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        probe = (
+            'import sys\n'
+            'sys.path.insert(0, ".")\n'
+            'sys.path.insert(0, "tests")\n'
+            'try:\n'
+            '    import wx\n'
+            'except Exception:\n'
+            '    import wx_stubs; wx_stubs.install()\n'
+            'import rp_runtime.builtins, rp_runtime.gui\n'
+            'print("pygame" in sys.modules)\n'
+        )
+        result = subprocess.run(
+            [sys.executable, '-c', probe],
+            cwd=repo, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip().splitlines()[-1], "False")
+
+
 class TestRuntimeParity(unittest.TestCase):
     """Interpreter output must match the transpile-then-run pipeline."""
 

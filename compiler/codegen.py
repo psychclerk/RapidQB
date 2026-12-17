@@ -489,6 +489,10 @@ class CodeGenerator:
             elif isinstance(stmt, ImportStatementNode):
                 alias = (stmt.alias or stmt.module_name).lower().strip('"')
                 self.symbols.declare_global(alias, sym_type='MODULE', kind='module')
+            elif isinstance(stmt, FromImportStatementNode):
+                for name, alias in stmt.names:
+                    bound = (alias or name).strip('"').lower()
+                    self.symbols.declare_global(bound, sym_type='FUNCTION', kind='function')
 
         # Always-available imported modules (added by preamble)
         self.symbols.declare_global('math', sym_type='MODULE', kind='module')
@@ -501,7 +505,7 @@ class CodeGenerator:
         decls = []
         execs = []
         for stmt in program.statements:
-            if isinstance(stmt, (SubroutineDefNode, FunctionDefNode, TypeStatementNode, DeclareStatementNode, ImportStatementNode)):
+            if isinstance(stmt, (SubroutineDefNode, FunctionDefNode, TypeStatementNode, DeclareStatementNode, ImportStatementNode, FromImportStatementNode)):
                 decls.append(self.visit(stmt))
             else:
                 execs.append(self.visit(stmt))
@@ -1161,6 +1165,24 @@ class CodeGenerator:
         if node.alias:
              return self._emit(f"import {module_name} as {node.alias}")
         return self._emit(f"import {module_name}")
+
+    def visit_FromImportStatementNode(self, node: FromImportStatementNode) -> str:
+        # E.g FROM math IMPORT sqrt AS root -> from math import sqrt as root
+        module_name = node.module_name
+        if module_name.startswith('"') and module_name.endswith('"'):
+            module_name = module_name[1:-1]
+
+        parts = []
+        for name, alias in node.names:
+            name = name.strip('"')
+            if alias:
+                parts.append(f"{name} as {alias}")
+            else:
+                parts.append(name)
+        self.imported_modules.add(
+            f"from {module_name} import {', '.join(parts)}")
+        return self._emit(
+            f"# FROM-import: from {module_name} import {', '.join(parts)}")
         
     def visit_DirectiveNode(self, node: DirectiveNode) -> str:
          # Process compiler directives for semantic validation

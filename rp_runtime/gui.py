@@ -41,10 +41,14 @@ except ImportError:
     _PILImage = None
     _PILDraw = None
 
-try:
-    import pygame
-except ImportError:
-    pygame = None
+
+def _get_pygame():
+    """Import pygame lazily — only when MIDI/audio features are used."""
+    try:
+        import pygame
+        return pygame
+    except ImportError:
+        return None
 
 
 # ── DPI scaling helpers ─────────────────────────────────────────────────
@@ -1773,26 +1777,42 @@ class PCodeEditor(PWidget):
     def _init_stc(self):
         stc = _wx_stc
         w = self.widget
-        w.SetLexer(stc.STC_LEX_BASIC)
-        w.SetKeyWords(0, self._KEYWORDS)
-        w.StyleSetSpec(stc.STC_STYLE_DEFAULT, "face:Courier New,size:11,fore:#D4D4D4,back:#1E1E1E")
-        w.StyleClearAll()
-        w.StyleSetSpec(stc.STC_B_DEFAULT, "face:Courier New,size:11,fore:#D4D4D4,back:#1E1E1E")
-        w.StyleSetSpec(stc.STC_B_KEYWORD, "fore:#569CD6,bold")
-        w.StyleSetSpec(stc.STC_B_KEYWORD2, "fore:#4EC9B0")
-        w.StyleSetSpec(stc.STC_B_STRING, "fore:#CE9178")
-        w.StyleSetSpec(stc.STC_B_COMMENT, "fore:#6A9955,italic")
-        w.StyleSetSpec(stc.STC_B_NUMBER, "fore:#B5CEA8")
+        base_style = "face:Courier New,size:11,fore:#D4D4D4,back:#1E1E1E"
+        # Scintilla 5.x (wxWidgets 3.3+) removed the STC_LEX_* lexer
+        # constants; degrade to plain styling when they are unavailable.
+        lex_basic = getattr(stc, 'STC_LEX_BASIC', None)
+        if lex_basic is not None:
+            w.SetLexer(lex_basic)
+            w.SetKeyWords(0, self._KEYWORDS)
+            w.StyleSetSpec(stc.STC_STYLE_DEFAULT, base_style)
+            w.StyleClearAll()
+            for style_name, spec in (
+                    ('STC_B_DEFAULT', "face:Courier New,size:11,fore:#D4D4D4,back:#1E1E1E"),
+                    ('STC_B_KEYWORD', "fore:#569CD6,bold"),
+                    ('STC_B_KEYWORD2', "fore:#4EC9B0"),
+                    ('STC_B_STRING', "fore:#CE9178"),
+                    ('STC_B_COMMENT', "fore:#6A9955,italic"),
+                    ('STC_B_NUMBER', "fore:#B5CEA8")):
+                style_id = getattr(stc, style_name, None)
+                if style_id is not None:
+                    w.StyleSetSpec(style_id, spec)
+        else:
+            w.StyleSetSpec(stc.STC_STYLE_DEFAULT, base_style)
+            w.StyleClearAll()
         w.SetCaretForeground(wx.WHITE)
         w.SetSelBackground(True, wx.Colour(0x26, 0x4F, 0x78))
-        w.SetMarginType(0, stc.STC_MARGIN_NUMBER)
+        margin_number = getattr(stc, 'STC_MARGIN_NUMBER', 1)
+        w.SetMarginType(0, margin_number)
         w.SetMarginWidth(0, _sx(40))
         w.SetMarginWidth(1, 0)
-        w.SetWrapMode(stc.STC_WRAP_NONE)
+        wrap_none = getattr(stc, 'STC_WRAP_NONE', 0)
+        w.SetWrapMode(wrap_none)
         w.SetTabWidth(4)
         w.Bind(stc.EVT_STC_MODIFIED, lambda e: self.trigger_event('onchange'))
         # Autocomplete: trigger on word characters while typing.
         w.Bind(stc.EVT_STC_CHARADDED, self._stc_char_added)
+        if lex_basic is not None:
+            w.Colourise(0, 1)
 
     def _stc_char_added(self, event):
         if not getattr(self, '_ac_words', ''):

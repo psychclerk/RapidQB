@@ -105,6 +105,8 @@ class Parser:
             return self.parse_exit_statement()
         if self.match(TokenType.IMPORT):
             return self.parse_import_statement()
+        if self.match(TokenType.FROM):
+            return self.parse_from_import_statement()
         if self.match(TokenType.CONST):
             return self.parse_const_statement()
         if self.match(TokenType.TYPE):
@@ -586,19 +588,46 @@ class Parser:
     def parse_import_statement(self) -> ImportStatementNode:
         # RapidP-Python bridge syntax: $IMPORT "numpy" AS np OR IMPORT numpy AS np
         line, col = self.previous().line, self.previous().column
-        
+
         # We allow module as string or identifier
         if self.match(TokenType.STRING_LIT, TokenType.IDENTIFIER):
             module_name = self.previous().value
         else:
             raise self.error(self.peek(), "Expected module name to import")
-            
+
         alias = None
         if self.match(TokenType.AS):
             alias = self.consume(TokenType.IDENTIFIER, "Expected alias after AS").value
-            
+
         self.require_newline_or_colon()
         return ImportStatementNode(line=line, column=col, module_name=module_name, alias=alias)
+
+    def parse_from_import_statement(self) -> FromImportStatementNode:
+        # FROM <module> IMPORT <name> [AS <alias>] [, <name> [AS <alias>]]...
+        line, col = self.previous().line, self.previous().column
+
+        if self.match(TokenType.STRING_LIT, TokenType.IDENTIFIER):
+            module_name = self.previous().value
+        else:
+            raise self.error(self.peek(), "Expected module name after FROM")
+
+        self.consume(TokenType.IMPORT, "Expected 'IMPORT' after module name in FROM statement")
+
+        names = []
+        while True:
+            if self.match(TokenType.IDENTIFIER, TokenType.STRING_LIT):
+                name = self.previous().value
+            else:
+                raise self.error(self.peek(), "Expected imported name after IMPORT")
+            alias = None
+            if self.match(TokenType.AS):
+                alias = self.consume(TokenType.IDENTIFIER, "Expected alias after AS").value
+            names.append((name, alias))
+            if not self.match(TokenType.COMMA):
+                break
+
+        self.require_newline_or_colon()
+        return FromImportStatementNode(line=line, column=col, module_name=module_name, names=names)
 
     def parse_assignment_or_call(self) -> StatementNode:
         line, col = self.previous().line, self.previous().column
