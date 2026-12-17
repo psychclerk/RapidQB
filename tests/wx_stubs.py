@@ -77,6 +77,7 @@ BORDER_MASK = 0xF0000000
 
 BG_STYLE_SYSTEM = 0
 BG_STYLE_TRANSPARENT = 1
+BG_STYLE_PAINT = 2
 
 HSCROLL = 0x40000000
 VSCROLL = 0x80000000
@@ -489,6 +490,11 @@ class Window(EvtHandler):
         self._bg = colour
     def GetBackgroundColour(self):
         return self._bg
+
+    def SetBackgroundStyle(self, style):
+        self._bg_style = style
+    def GetBackgroundStyle(self):
+        return getattr(self, '_bg_style', BG_STYLE_SYSTEM)
 
     def SetForegroundColour(self, colour):
         self._fg = colour

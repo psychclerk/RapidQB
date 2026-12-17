@@ -857,6 +857,10 @@ class PForm(PWidget):
             return
         if not hasattr(self, '_grid_panel'):
             self._grid_panel = wx.Panel(self.widget)
+            try:
+                self._grid_panel.SetBackgroundStyle(wx.BG_STYLE_PAINT)
+            except Exception:
+                pass
             self._grid_panel.Bind(wx.EVT_PAINT, self._paint_grid)
             if self._events.get('onmousedown'):
                 self._grid_panel.Bind(wx.EVT_LEFT_DOWN,
@@ -1471,6 +1475,10 @@ class PCanvas(PWidget):
         self._brush_color = 0xFFFFFF  # white
         self.widget = wx.Panel(p)
         self.widget.SetBackgroundColour(wx.WHITE)
+        try:
+            self.widget.SetBackgroundStyle(wx.BG_STYLE_PAINT)
+        except Exception:
+            pass
         self.widget.Bind(wx.EVT_PAINT, self._on_paint)
         self._place_widget()
         self._bind_standard_events()
@@ -3408,6 +3416,10 @@ class PImage(PWidget):
         p = self._parent_window()
         self.widget = wx.Panel(p)
         self.widget.SetBackgroundColour(wx.WHITE)
+        try:
+            self.widget.SetBackgroundStyle(wx.BG_STYLE_PAINT)
+        except Exception:
+            pass
         self._bitmap = None
         self._pil_image = None
         self._autosize = 0
@@ -4455,6 +4467,10 @@ class PDesignSurface(PWidget):
 
         self.widget = wx.Panel(self._toplevel)
         self.widget.SetBackgroundColour(wx.Colour(0xD4, 0xD0, 0xC8))
+        try:
+            self.widget.SetBackgroundStyle(wx.BG_STYLE_PAINT)
+        except Exception:
+            pass
         self.widget.Bind(wx.EVT_PAINT, self._paint_grid)
         self.widget.Bind(wx.EVT_LEFT_DOWN, self._bg_press)
 
