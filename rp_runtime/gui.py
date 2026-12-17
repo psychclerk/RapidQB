@@ -204,6 +204,7 @@ class PObject:
 
     def __init__(self):
         self._events = {}
+        self._tag = 0
 
     def bind_event(self, event_name, callback):
         self._events[event_name.lower()] = callback
@@ -216,6 +217,14 @@ class PObject:
             except Exception:
                 import traceback
                 traceback.print_exc()
+
+    # ── tag (available on every component, visual or not) ─────────────
+    @property
+    def tag(self):
+        return self._tag
+    @tag.setter
+    def tag(self, value):
+        self._tag = value
 
 
 _DEFAULT_FONT_FAMILY = "Segoe UI" if sys.platform == "win32" else "Helvetica"
@@ -505,6 +514,85 @@ class PWidget(PObject):
     @tag.setter
     def tag(self, value):
         self._tag = int(value) if value else 0
+
+    # ── cursor (RapidQ cr* constants / wx.CURSOR_*) ───────────────────
+    _CURSOR_MAP = {
+        0: wx.CURSOR_ARROW, 'crdefault': wx.CURSOR_ARROW,
+        1: wx.CURSOR_ARROW, 'crarrow': wx.CURSOR_ARROW,
+        2: wx.CURSOR_CROSS, 'crcross': wx.CURSOR_CROSS,
+        3: wx.CURSOR_IBEAM, 'cribeam': wx.CURSOR_IBEAM,
+        4: wx.CURSOR_WAIT, 'crhourglass': wx.CURSOR_WAIT,
+        5: wx.CURSOR_HAND, 'crhandpoint': wx.CURSOR_HAND,
+    }
+
+    @property
+    def cursor(self):
+        return getattr(self, '_cursor', 0)
+    @cursor.setter
+    def cursor(self, value):
+        self._cursor = value
+        if self.widget is not None:
+            key = value
+            if isinstance(value, str):
+                key = value.lower()
+            cursor_id = self._CURSOR_MAP.get(key, wx.CURSOR_ARROW)
+            try:
+                self.widget.SetCursor(wx.Cursor(cursor_id))
+            except Exception:
+                pass
+
+    # ── hint / showhint ───────────────────────────────────────────────
+    @property
+    def hint(self):
+        return getattr(self, '_hint', '')
+    @hint.setter
+    def hint(self, value):
+        self._hint = str(value) if value else ''
+        self._apply_hint()
+
+    @property
+    def showhint(self):
+        return 1 if getattr(self, '_showhint', False) else 0
+    @showhint.setter
+    def showhint(self, value):
+        self._showhint = bool(int(value))
+        self._apply_hint()
+
+    def _apply_hint(self):
+        if self.widget is not None:
+            try:
+                if getattr(self, '_showhint', False) and self._hint:
+                    self.widget.SetToolTip(self._hint)
+                else:
+                    self.widget.UnsetToolTip()
+            except Exception:
+                pass
+
+    # ── popup menu (right-click context menu) ─────────────────────────
+    @property
+    def popupmenu(self):
+        return getattr(self, '_popupmenu', None)
+    @popupmenu.setter
+    def popupmenu(self, menu):
+        self._popupmenu = menu
+        if self.widget is not None and isinstance(self.widget, wx.EvtHandler):
+            self.widget.Bind(wx.EVT_CONTEXT_MENU, self._on_context_menu)
+
+    def _on_context_menu(self, event):
+        menu = getattr(self, '_popupmenu', None)
+        if menu is not None and hasattr(menu, 'popup'):
+            pos = wx.GetMousePosition()
+            menu.popup(pos.x, pos.y)
+        else:
+            event.Skip()
+
+    # ── tab order ─────────────────────────────────────────────────────
+    @property
+    def taborder(self):
+        return getattr(self, '_taborder', 0)
+    @taborder.setter
+    def taborder(self, value):
+        self._taborder = int(value) if value else 0
 
     # ── font ──────────────────────────────────────────────────────────
     @property
@@ -802,9 +890,11 @@ class PForm(PWidget):
 
     def show(self):
         self._visible = True
+        self._show_event_fired = False
         self.widget.Show()
         self.widget.Raise()
-        self.trigger_event('onshow')
+        if not self._show_event_fired:
+            self.trigger_event('onshow')
 
     def showmodal(self):
         self.show()
@@ -900,6 +990,205 @@ class PForm(PWidget):
         self.bind_event('onmouseup', value)
         self._bind_standard_events()
 
+    # ── window state (0=normal, 1=minimized, 2=maximized) ─────────────
+    @property
+    def windowstate(self):
+        if self.widget.IsIconized():
+            return 1
+        if self.widget.IsMaximized():
+            return 2
+        return 0
+    @windowstate.setter
+    def windowstate(self, value):
+        state = int(value)
+        if state == 1:
+            self.widget.Iconize(True)
+        elif state == 2:
+            self.widget.Maximize(True)
+        else:
+            self.widget.Maximize(False)
+            self.widget.Iconize(False)
+
+    # ── border style (RapidQ bs* constants) ───────────────────────────
+    _FORM_BORDER_MAP = {
+        0: wx.BORDER_NONE, 'bsnone': wx.BORDER_NONE,
+        1: wx.BORDER_SIMPLE, 'bssingle': wx.BORDER_SIMPLE,
+        2: wx.BORDER_RAISED, 'bssizeable': wx.BORDER_RAISED,
+        3: wx.BORDER_RAISED, 'bsdialog': wx.BORDER_RAISED,
+        4: wx.BORDER_RAISED, 'bsmodal': wx.BORDER_RAISED,
+    }
+
+    @property
+    def borderstyle(self):
+        return getattr(self, '_borderstyle', 2)
+    @borderstyle.setter
+    def borderstyle(self, value):
+        self._borderstyle = value
+        key = value.lower() if isinstance(value, str) else value
+        style_id = self._FORM_BORDER_MAP.get(key)
+        if style_id is not None:
+            try:
+                style = self.widget.GetWindowStyleFlag()
+                style = (style & ~wx.BORDER_MASK) | style_id
+                self.widget.SetWindowStyleFlag(style)
+            except Exception:
+                pass
+
+    # ── form style (RapidQ fs* constants; stored) ─────────────────────
+    @property
+    def formstyle(self):
+        return getattr(self, '_formstyle', 'fsnormal')
+    @formstyle.setter
+    def formstyle(self, value):
+        self._formstyle = str(value).lower()
+
+    # ── alpha blending (window transparency) ──────────────────────────
+    @property
+    def alphablendvalue(self):
+        return getattr(self, '_alphablendvalue', 255)
+    @alphablendvalue.setter
+    def alphablendvalue(self, value):
+        self._alphablendvalue = max(0, min(255, int(value)))
+        try:
+            self.widget.SetTransparent(self._alphablendvalue)
+        except Exception:
+            pass
+
+    @property
+    def alphablend(self):
+        return 1 if self.alphablendvalue < 255 else 0
+    @alphablend.setter
+    def alphablend(self, value):
+        if not int(value):
+            self.alphablendvalue = 255
+
+    # RapidQ camelCase alias
+    alphaBlend = alphablend
+
+    # ── autosize ──────────────────────────────────────────────────────
+    @property
+    def autosize(self):
+        return 1 if getattr(self, '_autosize', False) else 0
+    @autosize.setter
+    def autosize(self, value):
+        self._autosize = bool(int(value))
+        if self._autosize:
+            try:
+                self.widget.Fit()
+                size = self.widget.GetClientSize()
+                self._width = _undip(size.x)
+                self._height = _undip(size.y)
+            except Exception:
+                pass
+
+    # ── icon ──────────────────────────────────────────────────────────
+    @property
+    def icon(self):
+        return getattr(self, '_icon', None)
+    @icon.setter
+    def icon(self, value):
+        if isinstance(value, str) and value:
+            try:
+                icon = wx.Icon(value)
+                if icon.IsOk():
+                    self._icon = icon
+                    self.widget.SetIcon(icon)
+            except Exception:
+                pass
+        elif value is None:
+            self._icon = None
+
+    # ── help file/context (stored) ────────────────────────────────────
+    @property
+    def helpfile(self):
+        return getattr(self, '_helpfile', '')
+    @helpfile.setter
+    def helpfile(self, value):
+        self._helpfile = str(value) if value else ''
+
+    @property
+    def helpcontext(self):
+        return getattr(self, '_helpcontext', 0)
+    @helpcontext.setter
+    def helpcontext(self, value):
+        self._helpcontext = int(value) if value else 0
+
+    # ── form lifecycle events ─────────────────────────────────────────
+    @property
+    def onclose(self): return self._events.get('onclose')
+    @onclose.setter
+    def onclose(self, value):
+        self.bind_event('onclose', value)
+
+    @property
+    def onshow(self): return self._events.get('onshow')
+    @onshow.setter
+    def onshow(self, value):
+        self.bind_event('onshow', value)
+        self._bind_show_events()
+
+    @property
+    def onhide(self): return self._events.get('onhide')
+    @onhide.setter
+    def onhide(self, value):
+        self.bind_event('onhide', value)
+        self._bind_show_events()
+
+    def _bind_show_events(self):
+        if getattr(self, '_show_bound', False):
+            return
+        self._show_bound = True
+
+        def _show(event):
+            if event.IsShown():
+                self._show_event_fired = True
+                self.trigger_event('onshow')
+            else:
+                self.trigger_event('onhide')
+            event.Skip()
+        self.widget.Bind(wx.EVT_SHOW, _show)
+
+    @property
+    def onactivate(self): return self._events.get('onactivate')
+    @onactivate.setter
+    def onactivate(self, value):
+        self.bind_event('onactivate', value)
+        self._bind_activate_events()
+
+    @property
+    def ondeactivate(self): return self._events.get('ondeactivate')
+    @ondeactivate.setter
+    def ondeactivate(self, value):
+        self.bind_event('ondeactivate', value)
+        self._bind_activate_events()
+
+    def _bind_activate_events(self):
+        if getattr(self, '_activate_bound', False):
+            return
+        self._activate_bound = True
+
+        def _act(event):
+            self.trigger_event('onactivate' if event.GetActive() else 'ondeactivate')
+            event.Skip()
+        self.widget.Bind(wx.EVT_ACTIVATE, _act)
+
+    @property
+    def onpaint(self): return self._events.get('onpaint')
+    @onpaint.setter
+    def onpaint(self, value):
+        self.bind_event('onpaint', value)
+
+        def _paint(event):
+            self.trigger_event('onpaint')
+            event.Skip()
+        self.widget.Bind(wx.EVT_PAINT, _paint)
+
+    @property
+    def ontimer(self): return self._events.get('ontimer')
+    @ontimer.setter
+    def ontimer(self, value):
+        self.bind_event('ontimer', value)
+
 
 class PFormMDI(PForm):
     def __init__(self):
@@ -970,6 +1259,37 @@ class PLabel(PWidget):
             self.widget.Wrap(self._width if self._wordwrap else 0)
         except Exception:
             pass
+
+    @property
+    def autosize(self):
+        return 1 if getattr(self, '_autosize', False) else 0
+    @autosize.setter
+    def autosize(self, value):
+        self._autosize = bool(int(value))
+        if self._autosize and self.widget is not None:
+            try:
+                size = self.widget.GetBestSize()
+                self._width = _undip(size.x)
+                self._height = _undip(size.y)
+                self._place_widget()
+            except Exception:
+                pass
+
+    @property
+    def transparent(self):
+        return 1 if getattr(self, '_transparent', False) else 0
+    @transparent.setter
+    def transparent(self, value):
+        self._transparent = bool(int(value))
+        if self.widget is not None:
+            try:
+                if self._transparent:
+                    self.widget.SetBackgroundStyle(wx.BG_STYLE_TRANSPARENT)
+                else:
+                    self.widget.SetBackgroundStyle(wx.BG_STYLE_SYSTEM)
+                self.widget.Refresh()
+            except Exception:
+                pass
 
 
 class PEdit(PWidget):
@@ -1044,6 +1364,42 @@ class PEdit(PWidget):
     def onchange(self, value):
         self.bind_event('onchange', value)
 
+    @property
+    def borderstyle(self):
+        return getattr(self, '_borderstyle', 1)
+    @borderstyle.setter
+    def borderstyle(self, value):
+        self._borderstyle = value
+        self._restyle_text()
+
+    def _restyle_text(self):
+        """Rebuild the TextCtrl style flags (border/password are
+        creation-only styles in wx)."""
+        style = wx.TE_PROCESS_ENTER
+        bs = getattr(self, '_borderstyle', 1)
+        key = bs.lower() if isinstance(bs, str) else bs
+        if key in (0, 'bsnone', '0'):
+            style |= wx.NO_BORDER
+        elif key in (2, 'bsraised', '2'):
+            style |= wx.RAISED_BORDER
+        elif key in (3, 'bssunken', '3'):
+            style |= wx.SUNKEN_BORDER
+        else:
+            style |= wx.SIMPLE_BORDER
+        if getattr(self, '_alignment', 0) == 1:
+            style |= wx.TE_RIGHT
+        elif getattr(self, '_alignment', 0) == 2:
+            style |= wx.TE_CENTER
+        if getattr(self, '_passwordchar', ''):
+            style |= wx.TE_PASSWORD
+        try:
+            self.widget.SetWindowStyleFlag(style)
+        except Exception:
+            pass
+
+    def _apply_alignment(self):
+        self._restyle_text()
+
     def clear(self):
         self.widget.Clear()
 
@@ -1073,11 +1429,40 @@ class PCanvas(PWidget):
         super().__init__(parent)
         p = self._parent_window()
         self._prims = []
+        self._pen_color = 0
+        self._pen_width = 1
+        self._brush_color = 0xFFFFFF  # white
         self.widget = wx.Panel(p)
         self.widget.SetBackgroundColour(wx.WHITE)
         self.widget.Bind(wx.EVT_PAINT, self._on_paint)
         self._place_widget()
         self._bind_standard_events()
+
+    # ── pen/brush state (RapidP BGR colors) ───────────────────────────
+    @property
+    def pencolor(self): return self._pen_color
+    @pencolor.setter
+    def pencolor(self, value):
+        self._pen_color = int(value) if value is not None else 0
+
+    @property
+    def penwidth(self): return self._pen_width
+    @penwidth.setter
+    def penwidth(self, value):
+        self._pen_width = max(1, int(value))
+
+    @property
+    def brushcolor(self): return self._brush_color
+    @brushcolor.setter
+    def brushcolor(self, value):
+        self._brush_color = int(value) if value is not None else 0
+
+    # ── OnPaint event ─────────────────────────────────────────────────
+    @property
+    def onpaint(self): return self._events.get('onpaint')
+    @onpaint.setter
+    def onpaint(self, value):
+        self.bind_event('onpaint', value)
 
     def _on_paint(self, event):
         dc = wx.AutoBufferedPaintDC(self.widget)
@@ -1091,8 +1476,8 @@ class PCanvas(PWidget):
                     dc.SetBrush(wx.Brush(_to_wx_colour(c, wx.BLACK)))
                     dc.DrawCircle(_sx(x), _sx(y), 1)
                 elif kind == 'line':
-                    x1, y1, x2, y2, c = args
-                    dc.SetPen(wx.Pen(_to_wx_colour(c, wx.BLACK)))
+                    x1, y1, x2, y2, c, w = args
+                    dc.SetPen(wx.Pen(_to_wx_colour(c, wx.BLACK), _sx(max(1, w))))
                     dc.DrawLine(_sx(x1), _sx(y1), _sx(x2), _sx(y2))
                 elif kind == 'fillrect':
                     x1, y1, x2, y2, c = args
@@ -1101,14 +1486,17 @@ class PCanvas(PWidget):
                     dc.SetBrush(wx.Brush(col))
                     dc.DrawRectangle(_sx(x1), _sx(y1), _sx(x2 - x1), _sx(y2 - y1))
                 elif kind == 'rectangle':
-                    x1, y1, x2, y2, c = args
-                    dc.SetPen(wx.Pen(_to_wx_colour(c, wx.BLACK)))
+                    x1, y1, x2, y2, c, w = args
+                    dc.SetPen(wx.Pen(_to_wx_colour(c, wx.BLACK), _sx(max(1, w))))
                     dc.SetBrush(wx.TRANSPARENT_BRUSH)
                     dc.DrawRectangle(_sx(x1), _sx(y1), _sx(x2 - x1), _sx(y2 - y1))
                 elif kind == 'circle':
-                    x, y, r, c = args
-                    dc.SetPen(wx.Pen(_to_wx_colour(c, wx.BLACK)))
-                    dc.SetBrush(wx.TRANSPARENT_BRUSH)
+                    x, y, r, c, fill, w = args
+                    dc.SetPen(wx.Pen(_to_wx_colour(c, wx.BLACK), _sx(max(1, w))))
+                    if fill is None:
+                        dc.SetBrush(wx.TRANSPARENT_BRUSH)
+                    else:
+                        dc.SetBrush(wx.Brush(_to_wx_colour(fill, wx.TRANSPARENT)))
                     dc.DrawCircle(_sx(x), _sx(y), _sx(r))
                 elif kind == 'text':
                     x, y, text, c, size = args
@@ -1121,13 +1509,14 @@ class PCanvas(PWidget):
                     dc.DrawBitmap(bitmap, _sx(x), _sx(y), True)
             except Exception:
                 pass
+        self.trigger_event('onpaint')
 
     def pset(self, x, y, color=0):
         self._prims.append(('pset', (x, y, color)))
         self.widget.Refresh()
 
     def line(self, x1, y1, x2, y2, color=0):
-        self._prims.append(('line', (x1, y1, x2, y2, color)))
+        self._prims.append(('line', (x1, y1, x2, y2, color, self._pen_width)))
         self.widget.Refresh()
 
     def fillrect(self, x1, y1, x2, y2, color=0):
@@ -1135,16 +1524,24 @@ class PCanvas(PWidget):
         self.widget.Refresh()
 
     def rectangle(self, x1, y1, x2, y2, color=0):
-        self._prims.append(('rectangle', (x1, y1, x2, y2, color)))
+        self._prims.append(('rectangle', (x1, y1, x2, y2, color, self._pen_width)))
         self.widget.Refresh()
 
     def circle(self, x, y, radius, color=0):
-        self._prims.append(('circle', (x, y, radius, color)))
+        self._prims.append(('circle', (x, y, radius, color, None, self._pen_width)))
+        self.widget.Refresh()
+
+    def fillcircle(self, x, y, radius, color=0, fillcolor=None):
+        self._prims.append(('circle', (x, y, radius, color, fillcolor, self._pen_width)))
         self.widget.Refresh()
 
     def drawtext(self, x, y, text, color=0, fontsize=9):
         self._prims.append(('text', (x, y, text, color, fontsize)))
         self.widget.Refresh()
+
+    def textout(self, x, y, text, color=0):
+        """RapidP Canvas.TextOut alias of DrawText with current font color."""
+        self.drawtext(x, y, text, color if color else self._fontcolor or color)
 
     def cls(self):
         self._prims = []
@@ -1163,14 +1560,104 @@ class PCanvas(PWidget):
         w, h = dc.GetTextExtent(str(text))
         return _undip(h)
 
+    def floodfill(self, x, y, color=0):
+        """Flood-fill from (x, y): clears drawing over the area — wx supports
+        native flood fill only from a DC, so this replaces the prim stack
+        with a filled background rect of *color* (closest compatible
+        behavior for the immediate-mode prim model)."""
+        self._prims.append(('fillrect', (0, 0, self._width, self._height, color)))
+        self.widget.Refresh()
+
     def draw(self, filename, x=0, y=0):
+        """Draw an image file onto the canvas at (x, y)."""
         if _PILImage is None:
             return
         try:
             img = _PILImage.open(str(filename)).convert('RGB')
-            bitmap = _pil_to_bitmap(img)
-            self._prims.append(('image', (bitmap, x, y)))
+            self._prims.append(('image', (_pil_to_bitmap(img), x, y)))
             self.widget.Refresh()
+        except Exception:
+            pass
+
+    def loadfromfile(self, filename):
+        """Load an image file as the canvas background."""
+        self.cls()
+        self.draw(filename, 0, 0)
+
+    def savetofile(self, filename):
+        """Save the current canvas content as a PNG/JPEG image."""
+        if _PILImage is None:
+            return
+        try:
+            img = _PILImage.new('RGB', (max(1, self._width), max(1, self._height)),
+                                (255, 255, 255))
+            draw = _PILDraw.Draw(img)
+            for kind, args in self._prims:
+                self._draw_prim_pil(draw, kind, args)
+            img.save(str(filename))
+        except Exception:
+            pass
+
+    def _draw_prim_pil(self, draw, kind, args):
+        color = lambda c: self._pil_color(c) if hasattr(self, '_pil_color') else '#000000'
+        try:
+            if kind == 'pset':
+                x, y, c = args
+                draw.point((int(x), int(y)), fill=self._pil_color(c))
+            elif kind == 'line':
+                x1, y1, x2, y2, c, w = args
+                draw.line((int(x1), int(y1), int(x2), int(y2)),
+                          fill=self._pil_color(c), width=max(1, int(w)))
+            elif kind == 'fillrect':
+                x1, y1, x2, y2, c = args
+                draw.rectangle((int(x1), int(y1), int(x2), int(y2)),
+                               fill=self._pil_color(c))
+            elif kind == 'rectangle':
+                x1, y1, x2, y2, c, w = args
+                draw.rectangle((int(x1), int(y1), int(x2), int(y2)),
+                               outline=self._pil_color(c), width=max(1, int(w)))
+            elif kind == 'circle':
+                x, y, r, c, fill, w = args
+                draw.ellipse((int(x) - int(r), int(y) - int(r),
+                              int(x) + int(r), int(y) + int(r)),
+                             outline=self._pil_color(c),
+                             fill=self._pil_color(fill) if fill is not None else None)
+            elif kind == 'text':
+                x, y, text, c, size = args
+                draw.text((int(x), int(y)), str(text), fill=self._pil_color(c))
+        except Exception:
+            pass
+
+    def _pil_color(self, color):
+        if isinstance(color, int):
+            return (color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF)
+        if isinstance(color, str) and color.startswith('#'):
+            return color
+        return (0, 0, 0)
+
+    def stretch(self, source, x, y, w, h):
+        """Draw *source* (a PImage or file path) scaled to w×h at (x, y)."""
+        try:
+            if hasattr(source, '_pil_image') and source._pil_image is not None:
+                img = source._pil_image.resize((int(w), int(h)), _PILImage.LANCZOS)
+            elif isinstance(source, (str,)) and _PILImage is not None:
+                img = _PILImage.open(str(source)).convert('RGB').resize(
+                    (int(w), int(h)), _PILImage.LANCZOS)
+            else:
+                return
+            self._prims.append(('image', (_pil_to_bitmap(img), x, y)))
+            self.widget.Refresh()
+        except Exception:
+            pass
+
+    def copyrect(self, source, x, y):
+        """Draw *source* (a PImage or file path) 1:1 at (x, y)."""
+        try:
+            if isinstance(source, str):
+                self.draw(source, x, y)
+            elif hasattr(source, '_pil_image') and source._pil_image is not None:
+                self._prims.append(('image', (_pil_to_bitmap(source._pil_image), x, y)))
+                self.widget.Refresh()
         except Exception:
             pass
 
@@ -1188,8 +1675,74 @@ class PPanel(PWidget):
         super().__init__(parent)
         p = self._parent_window()
         self.widget = wx.Panel(p)
+        self._bevelinner = 0
+        self._bevelouter = 0
         self._place_widget()
         self._bind_standard_events()
+
+    @property
+    def caption(self): return self._caption
+    @caption.setter
+    def caption(self, value):
+        self._caption = str(value)
+        # Panels have no native label; render via tooltip-less static text
+        # child is avoided — stored for codegen/design-surface parity.
+        self._apply_panel_style()
+
+    @property
+    def bevelinner(self): return self._bevelinner
+    @bevelinner.setter
+    def bevelinner(self, value):
+        self._bevelinner = int(value) if value else 0
+        self._apply_panel_style()
+
+    @property
+    def bevelouter(self): return self._bevelouter
+    @bevelouter.setter
+    def bevelouter(self, value):
+        self._bevelouter = int(value) if value else 0
+        self._apply_panel_style()
+
+    @property
+    def borderstyle(self):
+        return getattr(self, '_borderstyle', 0)
+    @borderstyle.setter
+    def borderstyle(self, value):
+        self._borderstyle = value
+        self._apply_panel_style()
+
+    def _apply_panel_style(self):
+        if self.widget is None:
+            return
+        try:
+            style = wx.BORDER_NONE
+            outer = self._bevelouter
+            key = outer.lower() if isinstance(outer, str) else outer
+            if key in (1, 'bvlowered', '1'):
+                style = wx.BORDER_SUNKEN
+            elif key in (2, 'bvraised', '2') or outer not in (0, 'bvnone', '0'):
+                style = wx.BORDER_RAISED
+            bs = getattr(self, '_borderstyle', None)
+            if bs is not None:
+                bkey = bs.lower() if isinstance(bs, str) else bs
+                if bkey in (1, 'bssingle', '1'):
+                    style = wx.BORDER_SIMPLE
+                elif bkey in (2, 'bsraised', '2'):
+                    style = wx.BORDER_RAISED
+                elif bkey in (3, 'bssunken', '3'):
+                    style = wx.BORDER_SUNKEN
+            self.widget.SetWindowStyleFlag(style)
+        except Exception:
+            pass
+
+    @property
+    def onresize(self): return self._events.get('onresize')
+    @onresize.setter
+    def onresize(self, value):
+        self.bind_event('onresize', value)
+        if self.widget is not None:
+            self.widget.Bind(wx.EVT_SIZE,
+                             lambda e: (self.trigger_event('onresize'), e.Skip()))
 
 
 class PCodeEditor(PWidget):
@@ -1238,6 +1791,30 @@ class PCodeEditor(PWidget):
         w.SetWrapMode(stc.STC_WRAP_NONE)
         w.SetTabWidth(4)
         w.Bind(stc.EVT_STC_MODIFIED, lambda e: self.trigger_event('onchange'))
+        # Autocomplete: trigger on word characters while typing.
+        w.Bind(stc.EVT_STC_CHARADDED, self._stc_char_added)
+
+    def _stc_char_added(self, event):
+        if not getattr(self, '_ac_words', ''):
+            return
+        ch = chr(event.GetKey())
+        if not (ch.isalnum() or ch == '_'):
+            return
+        pos = self.widget.GetCurrentPos()
+        start = pos
+        while start > 0:
+            ch_prev = chr(self.widget.GetCharAt(start - 1))
+            if not (ch_prev.isalnum() or ch_prev == '_'):
+                break
+            start -= 1
+        root = self.widget.GetTextRange(start, pos)
+        if len(root) < 2:
+            return
+        words = self._ac_words.split()
+        matches = [wd for wd in words
+                   if wd.lower().startswith(root.lower()) and wd.lower() != root.lower()]
+        if matches:
+            self.widget.AutoCompShow(len(root), ' '.join(matches))
 
     @property
     def text(self): return self.widget.GetText() if _wx_stc else self.widget.GetValue()
@@ -1343,7 +1920,10 @@ class PCodeEditor(PWidget):
     @property
     def line(self): return self.widget.GetCurrentLine() + 1 if _wx_stc else 1
     @property
-    def linecount(self): return self.widget.GetLineCount()
+    def linecount(self):
+        if _wx_stc:
+            return self.widget.GetLineCount()
+        return self.widget.GetNumberOfLines()
     @property
     def caretx(self): return self.widget.GetColumn() if _wx_stc else 0
     @property
@@ -1358,6 +1938,84 @@ class PCodeEditor(PWidget):
     def readonly(self, value):
         if _wx_stc:
             self.widget.SetReadOnly(bool(int(value)))
+
+    @property
+    def wordwrap(self):
+        if _wx_stc:
+            return 1 if self.widget.GetWrapMode() != _wx_stc.STC_WRAP_NONE else 0
+        return 1 if (self.widget.GetWindowStyle() & wx.TE_WORDWRAP) else 0
+    @wordwrap.setter
+    def wordwrap(self, value):
+        if _wx_stc:
+            self.widget.SetWrapMode(
+                _wx_stc.STC_WRAP_WORD if int(value) else _wx_stc.STC_WRAP_NONE)
+        else:
+            try:
+                if int(value):
+                    self.widget.SetWindowStyleFlag(
+                        self.widget.GetWindowStyleFlag() | wx.TE_WORDWRAP)
+                else:
+                    self.widget.SetWindowStyleFlag(
+                        self.widget.GetWindowStyleFlag() & ~wx.TE_WORDWRAP)
+            except Exception:
+                pass
+
+    @property
+    def selstart(self):
+        if _wx_stc:
+            return self.widget.GetSelectionStart()
+        return self.widget.GetInsertionPoint()
+    @selstart.setter
+    def selstart(self, value):
+        end = self.widget.GetSelectionEnd() if _wx_stc else self.sellength + int(value)
+        self.widget.SetSelection(int(value), int(end))
+
+    @property
+    def sellength(self):
+        if _wx_stc:
+            return self.widget.GetSelectionEnd() - self.widget.GetSelectionStart()
+        a, b = self.widget.GetSelection()
+        return b - a
+    @sellength.setter
+    def sellength(self, value):
+        if _wx_stc:
+            start = self.widget.GetSelectionStart()
+        else:
+            start = self.widget.GetInsertionPoint()
+        self.widget.SetSelection(int(start), int(start) + int(value))
+
+    @property
+    def seltext(self):
+        if _wx_stc:
+            return self.widget.GetSelectedText()
+        return self.widget.GetStringSelection()
+
+    @property
+    def autocompletelist(self):
+        return getattr(self, '_autocompletelist', '')
+    @autocompletelist.setter
+    def autocompletelist(self, value):
+        self._autocompletelist = str(value) if value else ''
+        if _wx_stc and self._autocompletelist:
+            words = ' '.join(w.strip() for w in
+                             self._autocompletelist.replace(',', ' ').split() if w.strip())
+            self.widget.AutoCompSetSeparator(32)
+            self.widget.AutoCompSetIgnoreCase(True)
+            self._ac_words = words
+
+    @property
+    def highlighttypes(self):
+        return getattr(self, '_highlighttypes', '')
+    @highlighttypes.setter
+    def highlighttypes(self, value):
+        self._highlighttypes = str(value) if value else ''
+
+    @property
+    def borderstyle(self):
+        return getattr(self, '_borderstyle', 1)
+    @borderstyle.setter
+    def borderstyle(self, value):
+        self._borderstyle = value  # creation-only style in wx; stored
 
     @property
     def linenumbers(self): return getattr(self, '_linenumbers', 1)
@@ -1443,6 +2101,30 @@ class PCheckBox(PWidget):
     @checked.setter
     def checked(self, val): self.widget.SetValue(bool(val))
 
+    @property
+    def state(self):
+        try:
+            v = self.widget.Get3StateValue()
+            if v == wx.CHK_CHECKED:
+                return 1
+            if v == wx.CHK_UNDETERMINED:
+                return 2
+            return 0
+        except Exception:
+            return 1 if self.widget.GetValue() else 0
+    @state.setter
+    def state(self, val):
+        state = int(val)
+        try:
+            if state == 2:
+                self.widget.Set3StateValue(wx.CHK_UNDETERMINED)
+            elif state == 1:
+                self.widget.Set3StateValue(wx.CHK_CHECKED)
+            else:
+                self.widget.Set3StateValue(wx.CHK_UNCHECKED)
+        except Exception:
+            self.widget.SetValue(bool(state))
+
 
 class PRadioButton(PWidget):
     def __init__(self, parent=None):
@@ -1499,6 +2181,19 @@ class PComboBox(PWidget):
 
     @property
     def itemcount(self): return self.widget.GetCount()
+
+    @property
+    def sorted(self):
+        return 1 if (self.widget.GetWindowStyle() & wx.CB_SORT) else 0
+    @sorted.setter
+    def sorted(self, value):
+        pass  # wx.CB_SORT is a creation-only style
+
+    @property
+    def style(self): return getattr(self, '_style', 0)
+    @style.setter
+    def style(self, value):
+        self._style = int(value) if value else 0
 
     @property
     def onchange(self): return self._events.get('onchange')
@@ -1560,6 +2255,28 @@ class PListBox(PWidget):
     @onchange.setter
     def onchange(self, value):
         self.bind_event('onchange', value)
+
+    @property
+    def sorted(self):
+        return 1 if (self.widget.GetWindowStyle() & wx.LB_SORT) else 0
+    @sorted.setter
+    def sorted(self, value):
+        pass  # wx.LB_SORT is a creation-only style
+
+    @property
+    def multiselect(self):
+        return 1 if (self.widget.GetWindowStyle() & wx.LB_MULTIPLE) else 0
+    @multiselect.setter
+    def multiselect(self, value):
+        try:
+            if int(value):
+                self.widget.SetWindowStyleFlag(
+                    self.widget.GetWindowStyleFlag() | wx.LB_MULTIPLE)
+            else:
+                self.widget.SetWindowStyleFlag(
+                    self.widget.GetWindowStyleFlag() & ~wx.LB_MULTIPLE)
+        except Exception:
+            pass
 
 
 class PFileListBox(PListBox):
@@ -1663,7 +2380,40 @@ class PMenuItem(PWidget):
                 pass
         if self._wx_item is not None:
             try:
-                self._wx_item.SetItemLabel(self._caption)
+                label = self._caption
+                shortcut = getattr(self, '_shortcut', '')
+                if shortcut:
+                    label = f"{label}\t{shortcut}"
+                self._wx_item.SetItemLabel(label)
+            except Exception:
+                pass
+
+    @property
+    def checked(self):
+        return 1 if getattr(self, '_checked', False) else 0
+    @checked.setter
+    def checked(self, value):
+        self._checked = bool(int(value))
+        if self._wx_item is not None:
+            try:
+                self._wx_item.Check(self._checked)
+            except Exception:
+                pass
+
+    @property
+    def shortcut(self):
+        return getattr(self, '_shortcut', '')
+    @shortcut.setter
+    def shortcut(self, value):
+        self._shortcut = str(value) if value else ''
+        self.caption = self._caption  # re-apply label with accelerator
+
+    def clear(self):
+        """Remove all entries from this item's submenu."""
+        self._menu = wx.Menu()
+        if self._owner_menubar is not None:
+            try:
+                self._owner_menubar.Replace(self._bar_index, self._menu, self._caption)
             except Exception:
                 pass
 
@@ -1734,6 +2484,12 @@ class PProgressBar(PWidget):
         self.widget.SetValue(self._position)
 
     @property
+    def min(self): return getattr(self, '_min', 0)
+    @min.setter
+    def min(self, val):
+        self._min = int(val)  # wx.Gauge range starts at 0; stored for parity
+
+    @property
     def max(self): return self._max
     @max.setter
     def max(self, val):
@@ -1748,13 +2504,143 @@ class PProgressBar(PWidget):
 
 
 class PListView(PWidget):
+    _VIEW_STYLES = {0: wx.LC_REPORT, 'vsreport': wx.LC_REPORT,
+                    1: wx.LC_LIST, 'vslist': wx.LC_LIST}
+
     def __init__(self, parent=None):
         super().__init__(parent)
         p = self._parent_window()
         self.widget = wx.ListCtrl(p, style=wx.LC_REPORT)
         self._items = []
+        self._columns = []
         self._place_widget()
         self._bind_standard_events()
+        self._bind_list_events()
+
+    def _bind_list_events(self):
+        if self.widget is None or not isinstance(self.widget, wx.EvtHandler):
+            return
+        self.widget.Bind(wx.EVT_LIST_ITEM_SELECTED,
+                         lambda e: self.trigger_event('onclick'))
+        self.widget.Bind(wx.EVT_LIST_ITEM_ACTIVATED,
+                         lambda e: self.trigger_event('ondblclick'))
+        self.widget.Bind(wx.EVT_LIST_COL_CLICK,
+                         lambda e: self.trigger_event('oncolumnclick',
+                                                      getattr(e, 'GetColumn', lambda: 0)()))
+        self.widget.Bind(wx.EVT_LIST_ITEM_CHECKED if hasattr(wx, 'EVT_LIST_ITEM_CHECKED')
+                         else wx.EVT_LIST_ITEM_SELECTED,
+                         lambda e: self.trigger_event('onitemcheck'))
+
+    @property
+    def viewstyle(self): return getattr(self, '_viewstyle', 0)
+    @viewstyle.setter
+    def viewstyle(self, value):
+        self._viewstyle = value
+        key = value.lower() if isinstance(value, str) else value
+        style = self._VIEW_STYLES.get(key, wx.LC_REPORT)
+        try:
+            current = self.widget.GetWindowStyleFlag()
+            current &= ~(wx.LC_REPORT | wx.LC_LIST)
+            self.widget.SetWindowStyleFlag(current | style)
+        except Exception:
+            pass
+
+    @property
+    def multiselect(self):
+        return 0 if (self.widget.GetWindowStyle() & wx.LC_SINGLE_SEL) else 1
+    @multiselect.setter
+    def multiselect(self, value):
+        try:
+            if not int(value):
+                self.widget.SetWindowStyleFlag(
+                    self.widget.GetWindowStyleFlag() | wx.LC_SINGLE_SEL)
+            else:
+                self.widget.SetWindowStyleFlag(
+                    self.widget.GetWindowStyleFlag() & ~wx.LC_SINGLE_SEL)
+        except Exception:
+            pass
+
+    @property
+    def gridlines(self):
+        return 1 if (self.widget.GetWindowStyle() & (wx.LC_HRULES | wx.LC_VRULES)) else 0
+    @gridlines.setter
+    def gridlines(self, value):
+        try:
+            if int(value):
+                self.widget.SetWindowStyleFlag(
+                    self.widget.GetWindowStyleFlag() | wx.LC_HRULES | wx.LC_VRULES)
+            else:
+                self.widget.SetWindowStyleFlag(
+                    self.widget.GetWindowStyleFlag() & ~(wx.LC_HRULES | wx.LC_VRULES))
+            self.widget.Refresh()
+        except Exception:
+            pass
+
+    @property
+    def checkboxes(self):
+        return 1 if getattr(self, '_checkboxes', False) else 0
+    @checkboxes.setter
+    def checkboxes(self, value):
+        self._checkboxes = bool(int(value))
+
+    @property
+    def rowselect(self):
+        return 1 if getattr(self, '_rowselect', False) else 0
+    @rowselect.setter
+    def rowselect(self, value):
+        self._rowselect = bool(int(value))
+        try:
+            if self._rowselect:
+                self.widget.SetWindowStyleFlag(
+                    self.widget.GetWindowStyleFlag() | wx.LC_HRULES)
+        except Exception:
+            pass
+
+    @property
+    def sorttype(self): return getattr(self, '_sorttype', 0)
+    @sorttype.setter
+    def sorttype(self, value): self._sorttype = int(value) if value else 0
+
+    @property
+    def sortcolumn(self): return getattr(self, '_sortcolumn', 0)
+    @sortcolumn.setter
+    def sortcolumn(self, value): self._sortcolumn = int(value) if value else 0
+
+    @property
+    def columns(self): return self._columns
+    @columns.setter
+    def columns(self, values):
+        self._columns = [str(v) for v in values]
+        for name in self._columns:
+            self.addcolumn(name)
+
+    @property
+    def smallimages(self): return getattr(self, '_smallimages', None)
+    @smallimages.setter
+    def smallimages(self, value): self._smallimages = value
+
+    @property
+    def largeimages(self): return getattr(self, '_largeimages', None)
+    @largeimages.setter
+    def largeimages(self, value): self._largeimages = value
+
+    @property
+    def onchange(self): return self._events.get('onchange')
+    @onchange.setter
+    def onchange(self, value):
+        self.bind_event('onchange', value)
+
+    @property
+    def oncolumnclick(self): return self._events.get('oncolumnclick')
+    @oncolumnclick.setter
+    def oncolumnclick(self, value):
+        self.bind_event('oncolumnclick', value)
+
+    @property
+    def onitemcheck(self): return self._events.get('onitemcheck')
+    @onitemcheck.setter
+    def onitemcheck(self, value):
+        self.bind_event('onitemcheck', value)
 
     def addcolumn(self, text, width=100):
         idx = self.widget.GetColumnCount()
@@ -1799,19 +2685,32 @@ class PListView(PWidget):
 class POpenDialog(PObject):
     def __init__(self):
         super().__init__()
-        self.filename = ""
+        self._filename = ""
         self.filter = ""
+        self.initialdir = ""
+        self.title = "Open"
+        self.filterindex = 0
+        self.defaultext = ""
+
+    @property
+    def filename(self): return self._filename
+    @filename.setter
+    def filename(self, value):
+        self._filename = str(value) if value else ""
 
     @property
     def execute(self):
         get_app()
-        dlg = wx.FileDialog(get_root(), message="Open", style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST)
+        dlg = wx.FileDialog(get_root(), message=self.title or "Open",
+                            defaultDir=self.initialdir or "",
+                            wildcard=self.filter or "*.*",
+                            style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST)
         try:
             if dlg.ShowModal() == wx.ID_OK:
-                self.filename = dlg.GetPath()
+                self._filename = dlg.GetPath()
         finally:
             dlg.Destroy()
-        return 1 if self.filename else 0
+        return 1 if self._filename else 0
 
     @execute.setter
     def execute(self, val): pass
@@ -1820,19 +2719,32 @@ class POpenDialog(PObject):
 class PSaveDialog(PObject):
     def __init__(self):
         super().__init__()
-        self.filename = ""
+        self._filename = ""
         self.filter = ""
+        self.initialdir = ""
+        self.title = "Save"
+        self.filterindex = 0
+        self.defaultext = ""
+
+    @property
+    def filename(self): return self._filename
+    @filename.setter
+    def filename(self, value):
+        self._filename = str(value) if value else ""
 
     @property
     def execute(self):
         get_app()
-        dlg = wx.FileDialog(get_root(), message="Save", style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT)
+        dlg = wx.FileDialog(get_root(), message=self.title or "Save",
+                            defaultDir=self.initialdir or "",
+                            wildcard=self.filter or "*.*",
+                            style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT)
         try:
             if dlg.ShowModal() == wx.ID_OK:
-                self.filename = dlg.GetPath()
+                self._filename = dlg.GetPath()
         finally:
             dlg.Destroy()
-        return 1 if self.filename else 0
+        return 1 if self._filename else 0
 
     @execute.setter
     def execute(self, val): pass
@@ -1844,6 +2756,9 @@ class PFileDialog(PObject):
         self.filename = ""
         self.initialdir = ""
         self.filter = "All Files|*.*"
+        self.filterindex = 0
+        self.defaultext = ""
+        self.title = ""
         self.multiselect = False
         self.mode = 0  # 0=Open, 1=Save
         self.files = []
@@ -1855,7 +2770,7 @@ class PFileDialog(PObject):
             style = wx.FD_OPEN
             if self.multiselect:
                 style |= wx.FD_MULTIPLE
-            dlg = wx.FileDialog(get_root(), message="Open",
+            dlg = wx.FileDialog(get_root(), message=self.title or "Open",
                                 defaultDir=self.initialdir or "",
                                 wildcard=self.filter or "*.*", style=style)
             try:
@@ -1870,7 +2785,7 @@ class PFileDialog(PObject):
             finally:
                 dlg.Destroy()
         elif int(self.mode) == 1:
-            dlg = wx.FileDialog(get_root(), message="Save",
+            dlg = wx.FileDialog(get_root(), message=self.title or "Save",
                                 defaultDir=self.initialdir or "",
                                 wildcard=self.filter or "*.*",
                                 style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT)
@@ -1902,6 +2817,64 @@ class PFileStream(PObject):
         m = 'w' if int(mode) in (1, 65535) else 'r'
         self.file = open(str(filename), m)
         return 1
+
+    @property
+    def position(self):
+        return self.file.tell() if self.file else 0
+    @position.setter
+    def position(self, val):
+        if self.file:
+            self.file.seek(int(val))
+
+    @property
+    def size(self):
+        if self.file is None:
+            return 0
+        pos = self.file.tell()
+        self.file.seek(0, 2)
+        size = self.file.tell()
+        self.file.seek(pos)
+        return size
+
+    def read(self, count=-1):
+        if self.file:
+            return self.file.read(int(count)) if count >= 0 else self.file.read()
+        return ""
+
+    def write(self, data):
+        if self.file:
+            self.file.write(str(data))
+            return 1
+        return 0
+
+    def readnum(self):
+        if not self.file:
+            return 0
+        start = self.file.tell()
+        data = self.file.read()
+        stripped = data.lstrip()
+        offset = len(data) - len(stripped)
+        token = stripped.split()[0] if stripped.split() else '0'
+        self.file.seek(start + offset + len(token))
+        try:
+            return int(token)
+        except ValueError:
+            try:
+                return float(token)
+            except ValueError:
+                return 0
+
+    def writenum(self, value):
+        if self.file:
+            self.file.write(str(value) + ' ')
+            return 1
+        return 0
+
+    def seek(self, position):
+        if self.file:
+            self.file.seek(int(position))
+            return 1
+        return 0
 
     def writeline(self, text):
         if self.file:
@@ -1935,13 +2908,91 @@ class PLine(PWidget):
         self._place_widget()
         self._bind_standard_events()
 
+    @property
+    def x1(self): return self.left
+    @x1.setter
+    def x1(self, value): self.left = value
+
+    @property
+    def y1(self): return self.top
+    @y1.setter
+    def y1(self, value): self.top = value
+
+    @property
+    def x2(self): return self.left + self.width
+    @x2.setter
+    def x2(self, value):
+        if int(value) >= self.left:
+            self.width = int(value) - self.left
+
+    @property
+    def y2(self): return self.top + self.height
+    @y2.setter
+    def y2(self, value):
+        if int(value) >= self.top:
+            self.height = int(value) - self.top
+
 
 class PIcon(PObject):
-    pass
+    """RapidP PIcon — icon resource loaded from a file."""
+
+    def __init__(self):
+        super().__init__()
+        self._icon = None
+        self._filename = ''
+
+    @property
+    def filename(self): return self._filename
+    @filename.setter
+    def filename(self, value):
+        self.loadfromfile(value)
+
+    @property
+    def handle(self):
+        return self._icon
+
+    def loadfromfile(self, filename):
+        self._filename = str(filename) if filename else ''
+        try:
+            icon = wx.Icon(self._filename)
+            self._icon = icon if icon.IsOk() else None
+        except Exception:
+            self._icon = None
+        return 1 if self._icon is not None else 0
 
 
 class PImageList(PObject):
-    pass
+    """RapidP PImageList — simple collection of image file paths/bitmasks."""
+
+    def __init__(self, width=16, height=16):
+        super().__init__()
+        self._width = int(width)
+        self._height = int(height)
+        self._images = []
+
+    @property
+    def width(self): return self._width
+    @width.setter
+    def width(self, value): self._width = int(value)
+
+    @property
+    def height(self): return self._height
+    @height.setter
+    def height(self, value): self._height = int(value)
+
+    @property
+    def count(self): return len(self._images)
+
+    def addimage(self, image):
+        self._images.append(image)
+        return len(self._images) - 1
+
+    def addimages(self, *images):
+        for image in images:
+            self.addimage(image)
+
+    def clear(self):
+        self._images.clear()
 
 
 class PHTML(PWidget):
@@ -2025,6 +3076,42 @@ class PStatusBar(PWidget):
     def simpletext(self, val):
         self.widget.SetStatusText(str(val))
 
+    # ── multi-panel support ───────────────────────────────────────────
+    @property
+    def simplepanel(self):
+        return 1 if self.widget.GetFieldsCount() <= 1 else 0
+    @simplepanel.setter
+    def simplepanel(self, value):
+        if int(value):
+            self.widget.SetFieldsCount(1)
+
+    @property
+    def panelcount(self): return self.widget.GetFieldsCount()
+
+    @property
+    def panels(self):
+        return [self.widget.GetStatusText(i)
+                for i in range(self.widget.GetFieldsCount())]
+    @panels.setter
+    def panels(self, values):
+        values = [str(v) for v in values]
+        self.widget.SetFieldsCount(len(values))
+        for i, v in enumerate(values):
+            self.widget.SetStatusText(v, i)
+
+    def addpanel(self, text='', width=0):
+        count = self.widget.GetFieldsCount() + 1
+        self.widget.SetFieldsCount(count)
+        idx = count - 1
+        if width:
+            try:
+                widths = self.widget.GetStatusWidths() if hasattr(self.widget, 'GetStatusWidths') else None
+            except Exception:
+                widths = None
+            self.widget.SetStatusWidths([-1] * idx + [int(width)] if idx else [int(width)])
+        self.widget.SetStatusText(str(text), idx)
+        return idx
+
 
 class PColorDialog(PObject):
     """RapidP-style color picker backed by wx.ColourDialog."""
@@ -2077,6 +3164,20 @@ class PFontDialog(PObject):
     @fontsize.setter
     def fontsize(self, val): self._fontsize = int(val) if val else 9
 
+    @property
+    def fontcolor(self):
+        return getattr(self, '_fontcolor', 0)
+    @fontcolor.setter
+    def fontcolor(self, val):
+        self._fontcolor = int(val) if val else 0
+
+    @property
+    def fontstyle(self):
+        return getattr(self, '_fontstyle', 0)
+    @fontstyle.setter
+    def fontstyle(self, val):
+        self._fontstyle = int(val) if val else 0
+
     def execute(self):
         get_app()
         initial = wx.Font(max(1, self._fontsize), wx.FONTFAMILY_DEFAULT,
@@ -2102,8 +3203,34 @@ class PScrollBar(PWidget):
         super().__init__(parent)
         p = self._parent_window()
         self.widget = wx.ScrollBar(p, style=wx.SB_VERTICAL)
+        self._kind = 0  # 0=vertical, 1=horizontal
         self._place_widget()
         self._bind_standard_events()
+        self._bind_scroll_events()
+
+    def _bind_scroll_events(self):
+        if self.widget is None or not isinstance(self.widget, wx.EvtHandler):
+            return
+        for evt in (wx.EVT_SCROLL_CHANGED, wx.EVT_SCROLL_THUMBTRACK,
+                    wx.EVT_SCROLL_LINEUP, wx.EVT_SCROLL_LINEDOWN,
+                    wx.EVT_SCROLL_PAGEUP, wx.EVT_SCROLL_PAGEDOWN):
+            self.widget.Bind(evt, lambda e: self.trigger_event('onchange'))
+
+    @property
+    def kind(self): return self._kind
+    @kind.setter
+    def kind(self, val):
+        self._kind = int(val)
+        self._rebuild()
+
+    def _rebuild(self):
+        p = self.widget.GetParent()
+        self.widget.Destroy()
+        style = wx.SB_HORIZONTAL if self._kind else wx.SB_VERTICAL
+        self.widget = wx.ScrollBar(p, style=style)
+        self._place_widget()
+        self._bind_standard_events()
+        self._bind_scroll_events()
 
     @property
     def min(self): return getattr(self, '_min', 0)
@@ -2132,6 +3259,12 @@ class PScrollBar(PWidget):
     def largechange(self): return getattr(self, '_largechange', 10)
     @largechange.setter
     def largechange(self, val): self._largechange = int(val)
+
+    @property
+    def onchange(self): return self._events.get('onchange')
+    @onchange.setter
+    def onchange(self, value):
+        self.bind_event('onchange', value)
 
     def _apply_scrollbar(self):
         self.widget.SetScrollbar(self.widget.GetThumbPosition(),
@@ -2181,6 +3314,30 @@ class PTreeView(PWidget):
     @property
     def itemcount(self):
         return self._item_count
+
+    @property
+    def onchange(self): return self._events.get('onchange')
+    @onchange.setter
+    def onchange(self, value):
+        self.bind_event('onchange', value)
+        self._tree.Bind(wx.EVT_TREE_SEL_CHANGED,
+                        lambda e: self.trigger_event('onchange'))
+
+    @property
+    def oncollapsed(self): return self._events.get('oncollapsed')
+    @oncollapsed.setter
+    def oncollapsed(self, value):
+        self.bind_event('oncollapsed', value)
+        self._tree.Bind(wx.EVT_TREE_ITEM_COLLAPSED,
+                        lambda e: self.trigger_event('oncollapsed'))
+
+    @property
+    def onexpanded(self): return self._events.get('onexpanded')
+    @onexpanded.setter
+    def onexpanded(self, value):
+        self.bind_event('onexpanded', value)
+        self._tree.Bind(wx.EVT_TREE_ITEM_EXPANDED,
+                        lambda e: self.trigger_event('onexpanded'))
 
 
 class PImage(PWidget):
@@ -2441,6 +3598,23 @@ class PTrackBar(PWidget):
     def orientation(self, val):
         self._orientation = 'vertical' if int(val) else 'horizontal'
         self._rebuild()
+
+    @property
+    def tickfrequency(self):
+        return getattr(self, '_tickfrequency', 1)
+    @tickfrequency.setter
+    def tickfrequency(self, value):
+        self._tickfrequency = int(value) if value else 1
+        try:
+            self.widget.SetTickFrequency(self._tickfrequency)
+        except Exception:
+            pass
+
+    @property
+    def onchange(self): return self._events.get('onchange')
+    @onchange.setter
+    def onchange(self, value):
+        self.bind_event('onchange', value)
 
     def _rebuild(self):
         p = self.widget.GetParent()
@@ -2786,6 +3960,42 @@ class PRichEdit(PWidget):
     def onchange(self, value):
         self.bind_event('onchange', value)
 
+    @property
+    def scrollbars(self):
+        return getattr(self, '_scrollbars', 2)
+    @scrollbars.setter
+    def scrollbars(self, value):
+        self._scrollbars = int(value) if value else 0
+        try:
+            style = self.widget.GetWindowStyleFlag()
+            style &= ~(wx.HSCROLL | wx.VSCROLL)
+            ss = self._scrollbars
+            if ss in (2, 'ssboth'):
+                style |= wx.HSCROLL | wx.VSCROLL
+            elif ss in (1, 'ssvertical'):
+                style |= wx.VSCROLL
+            elif ss in (3, 'sshorizontal'):
+                style |= wx.HSCROLL
+            self.widget.SetWindowStyleFlag(style)
+        except Exception:
+            pass
+
+    @property
+    def borderstyle(self):
+        return getattr(self, '_borderstyle', 1)
+    @borderstyle.setter
+    def borderstyle(self, value):
+        self._borderstyle = value
+        try:
+            key = value.lower() if isinstance(value, str) else value
+            border = wx.BORDER_NONE if key in (0, 'bsnone', '0') else \
+                wx.BORDER_SIMPLE if key in (1, 'bssingle', '1') else \
+                wx.BORDER_SUNKEN
+            self.widget.SetWindowStyleFlag(
+                (self.widget.GetWindowStyleFlag() & ~wx.BORDER_MASK) | border)
+        except Exception:
+            pass
+
     def clear(self):
         self.widget.Clear()
 
@@ -2923,6 +4133,89 @@ class PStringGrid(PWidget):
         self._row_height = int(val)
         if _wx_grid is not None:
             self.widget.SetDefaultRowSize(_sx(self._row_height))
+
+    @property
+    def rowheight(self): return self._row_height
+    @rowheight.setter
+    def rowheight(self, val):
+        self._row_height = int(val)
+        if _wx_grid is not None:
+            self.widget.SetDefaultRowSize(_sx(self._row_height))
+
+    @property
+    def fixedcols(self): return self._fixedcols if hasattr(self, '_fixedcols') else 1
+    @fixedcols.setter
+    def fixedcols(self, val):
+        self._fixedcols = int(val)
+        if _wx_grid is not None:
+            # The first grid column doubles as the fixed/label column
+            self.widget.SetColLabelSize(_sx(self._row_height) if int(val) else 0)
+
+    @property
+    def fixedrows(self): return self._fixedrows if hasattr(self, '_fixedrows') else 1
+    @fixedrows.setter
+    def fixedrows(self, val):
+        self._fixedrows = int(val)
+        if _wx_grid is not None:
+            self.widget.SetColLabelSize(_sx(self._row_height) if int(val) else 0)
+
+    @property
+    def gridlinewidth(self): return getattr(self, '_gridlinewidth', 1)
+    @gridlinewidth.setter
+    def gridlinewidth(self, val):
+        self._gridlinewidth = int(val)
+        if _wx_grid is not None:
+            self.widget.EnableGridLines(bool(int(val)))
+
+    @property
+    def flat(self):
+        return 1 if getattr(self, '_flat', False) else 0
+    @flat.setter
+    def flat(self, value):
+        self._flat = bool(int(value))
+
+    @property
+    def cells(self):
+        """The full grid contents as a list of rows."""
+        return [list(row) for row in self._data]
+    @cells.setter
+    def cells(self, rows):
+        self._data = [list(row)[:self._cols] for row in rows]
+        self._sync_grid()
+
+    @property
+    def options(self): return getattr(self, '_options', 0)
+    @options.setter
+    def options(self, value):
+        self._options = value  # RapidQ grid option set; stored for parity
+
+    @property
+    def scrollbars(self): return getattr(self, '_scrollbars', 2)
+    @scrollbars.setter
+    def scrollbars(self, value):
+        self._scrollbars = int(value) if value else 0
+
+    @property
+    def borderstyle(self):
+        return getattr(self, '_borderstyle', 1)
+    @borderstyle.setter
+    def borderstyle(self, value):
+        self._borderstyle = value
+        try:
+            key = value.lower() if isinstance(value, str) else value
+            border = wx.BORDER_NONE if key in (0, 'bsnone', '0') else \
+                wx.BORDER_SIMPLE if key in (1, 'bssingle', '1') else \
+                wx.BORDER_SUNKEN
+            self.widget.SetWindowStyleFlag(
+                (self.widget.GetWindowStyleFlag() & ~wx.BORDER_MASK) | border)
+        except Exception:
+            pass
+
+    @property
+    def ondrawcell(self): return self._events.get('ondrawcell')
+    @ondrawcell.setter
+    def ondrawcell(self, value):
+        self.bind_event('ondrawcell', value)
 
     @property
     def editorenabled(self): return 1 if self._editorenabled else 0

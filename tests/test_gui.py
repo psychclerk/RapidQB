@@ -5,6 +5,7 @@ in-memory wx emulation (tests/wx_stubs.py, installed by conftest.py) is
 used so the runtime's component logic and API surface are still verified.
 """
 
+import os
 import unittest
 
 import wx
@@ -12,8 +13,367 @@ import wx
 from rp_runtime.gui import (
     PForm, PButton, PLabel, PEdit, PCheckBox, PRadioButton, PComboBox,
     PListBox, PPanel, PCanvas, PTimer, PProgressBar, PStringList, PIni,
-    PMemoryStream, PFileStream, PFont,
+    PMemoryStream, PFileStream, PFont, PStatusBar, PMainMenu, PMenuItem,
+    PPopupMenu, PTreeView, PListView, PTrackBar, PScrollBar, PCodeEditor,
+    PImageList, PIcon, PLine, PStringGrid,
 )
+
+
+class TestLifecycleMembers(unittest.TestCase):
+    """Members of the full widget lifecycle (props/methods/events the
+    codegen COMPONENT_REGISTRY documents)."""
+
+    def _form(self):
+        return PForm()
+
+    def test_widget_tag_cursor_hint(self):
+        f = self._form()
+        b = PButton(f)
+        b.tag = 7
+        self.assertEqual(b.tag, 7)
+        b.cursor = 'crhourglass'
+        self.assertEqual(b.cursor, 'crhourglass')
+        b.hint = 'Click me'
+        b.showhint = 1
+        self.assertEqual(b.hint, 'Click me')
+        self.assertEqual(b.showhint, 1)
+        b.taborder = 2
+        self.assertEqual(b.taborder, 2)
+        f.close()
+
+    def test_widget_popupmenu(self):
+        f = self._form()
+        b = PButton(f)
+        pm = PPopupMenu()
+        pm.additem('Cut')
+        b.popupmenu = pm
+        self.assertIs(b.popupmenu, pm)
+        self.assertEqual(pm._items, ['Cut'])
+        f.close()
+
+    def test_pobject_tag(self):
+        t = PTimer()
+        t.tag = 'x'
+        self.assertEqual(t.tag, 'x')
+
+    def test_form_windowstate(self):
+        f = self._form()
+        f.windowstate = 2
+        self.assertEqual(f.windowstate, 2)
+        f.windowstate = 0
+        self.assertEqual(f.windowstate, 0)
+        f.close()
+
+    def test_form_alphablend(self):
+        f = self._form()
+        f.alphablendvalue = 128
+        self.assertEqual(f.alphablendvalue, 128)
+        self.assertEqual(f.alphablend, 1)
+        self.assertEqual(f.alphaBlend, 1)  # camelCase alias
+        f.alphablend = 0
+        self.assertEqual(f.alphablendvalue, 255)
+        f.close()
+
+    def test_form_lifecycle_events(self):
+        f = self._form()
+        called = []
+        f.onclose = lambda: called.append('close')
+        f.onshow = lambda: called.append('show')
+        f.onactivate = lambda: called.append('activate')
+        f.ondeactivate = lambda: called.append('deactivate')
+        f.onpaint = lambda: called.append('paint')
+        f.show()
+        self.assertIn('show', called)
+        f.close()
+
+    def test_form_autosize_icon_help(self):
+        f = self._form()
+        f.autosize = 1
+        self.assertEqual(f.autosize, 1)
+        f.helpfile = 'help.hlp'
+        f.helpcontext = 99
+        self.assertEqual(f.helpfile, 'help.hlp')
+        self.assertEqual(f.helpcontext, 99)
+        f.borderstyle = 'bsdialog'
+        f.formstyle = 'fsnormal'
+        self.assertEqual(f.formstyle, 'fsnormal')
+        f.close()
+
+    def test_canvas_pen_brush_and_textout(self):
+        import tempfile, os
+        f = self._form()
+        c = PCanvas(f)
+        c.pencolor = 0xFF
+        c.penwidth = 3
+        c.brushcolor = 0xFF00
+        self.assertEqual(c.pencolor, 0xFF)
+        self.assertEqual(c.penwidth, 3)
+        self.assertEqual(c.brushcolor, 0xFF00)
+        c.textout(1, 1, 'hi')
+        self.assertEqual(len(c._prims), 1)
+
+        png = os.path.join(tempfile.gettempdir(), 'rapidp_canvas_test.png')
+        try:
+            c.savetofile(png)
+            self.assertTrue(os.path.exists(png))
+            c.cls()
+            self.assertEqual(len(c._prims), 0)
+            c.loadfromfile(png)
+            self.assertEqual(len(c._prims), 1)
+        finally:
+            if os.path.exists(png):
+                os.unlink(png)
+        f.close()
+
+    def test_canvas_onpaint_event(self):
+        f = self._form()
+        c = PCanvas(f)
+        paints = []
+        c.onpaint = lambda: paints.append(1)
+        c.widget._dispatch(wx.EVT_PAINT, wx.PaintEvent(wx.EVT_PAINT, c.widget))
+        self.assertEqual(paints, [1])
+        f.close()
+
+    def test_panel_bevels_and_onresize(self):
+        f = self._form()
+        p = PPanel(f)
+        p.bevelinner = 1
+        p.bevelouter = 2
+        p.borderstyle = 1
+        self.assertEqual(p.bevelinner, 1)
+        self.assertEqual(p.bevelouter, 2)
+        resizes = []
+        p.onresize = lambda: resizes.append(1)
+        self.assertIsNotNone(p.onresize)
+        f.close()
+
+    def test_edit_borderstyle_alignment(self):
+        f = self._form()
+        e = PEdit(f)
+        e.borderstyle = 0
+        self.assertEqual(e.borderstyle, 0)
+        e.alignment = 2
+        self.assertEqual(e.alignment, 2)
+        e.passwordchar = '*'
+        self.assertEqual(e.passwordchar, '*')
+        f.close()
+
+    def test_checkbox_state(self):
+        f = self._form()
+        c = PCheckBox(f)
+        c.checked = 1
+        self.assertEqual(c.state, 1)
+        f.close()
+
+    def test_listbox_multiselect_sorted(self):
+        f = self._form()
+        lb = PListBox(f)
+        lb.multiselect = 1
+        self.assertEqual(lb.multiselect, 1)
+        self.assertEqual(lb.sorted, 0)  # creation-only style; defaults to unsorted
+        f.close()
+
+    def test_richedit_scrollbars_borderstyle(self):
+        f = self._form()
+        r = type(f)  # noqa
+        from rp_runtime.gui import PRichEdit
+        re_ = PRichEdit(f)
+        re_.scrollbars = 2
+        self.assertEqual(re_.scrollbars, 2)
+        re_.borderstyle = 0
+        self.assertEqual(re_.borderstyle, 0)
+        self.assertGreaterEqual(re_.linecount, 1)
+        f.close()
+
+    def test_progressbar_min(self):
+        f = self._form()
+        pb = PProgressBar(f)
+        pb.min = 10
+        self.assertEqual(pb.min, 10)
+        f.close()
+
+    def test_scrollbar_kind_and_onchange(self):
+        f = self._form()
+        sb = PScrollBar(f)
+        sb.kind = 1
+        self.assertEqual(sb.kind, 1)
+        events = []
+        sb.onchange = lambda: events.append(1)
+        self.assertIsNotNone(sb.onchange)
+        f.close()
+
+    def test_statusbar_panels(self):
+        f = self._form()
+        sb = PStatusBar(f)
+        sb.panels = ['A', 'B']
+        self.assertEqual(sb.panelcount, 2)
+        self.assertEqual(sb.panels, ['A', 'B'])
+        sb.addpanel('C')
+        self.assertEqual(sb.panelcount, 3)
+        sb.simplepanel = 1
+        self.assertEqual(sb.simplepanel, 1)
+        f.close()
+
+    def test_menuitem_checked_shortcut_clear(self):
+        f = self._form()
+        mm = PMainMenu(f)
+        mi = PMenuItem(mm)
+        mi.caption = '&File'
+        mi.shortcut = 'Ctrl+Q'
+        self.assertEqual(mi.shortcut, 'Ctrl+Q')
+        mi.checked = 1
+        self.assertEqual(mi.checked, 1)
+        mi.clear()
+        f.close()
+
+    def test_line_coordinates(self):
+        f = self._form()
+        l = PLine(f)
+        l.x1 = 10
+        l.y1 = 20
+        l.width = 100
+        l.height = 2
+        self.assertEqual(l.x1, 10)
+        self.assertEqual(l.y1, 20)
+        self.assertEqual(l.x2, 110)
+        self.assertEqual(l.y2, 22)
+        f.close()
+
+    def test_stream_read_write_nums(self):
+        import tempfile
+        fs = PFileStream()
+        path = os.path.join(tempfile.gettempdir(), 'rapidp_stream_test.dat')
+        fs.open(path, 1)
+        fs.writenum(10)
+        fs.writenum(20)
+        fs.writeline('text')
+        fs.close()
+        fs.open(path, 0)
+        self.assertEqual(fs.readnum(), 10)
+        self.assertEqual(fs.readnum(), 20)
+        self.assertGreater(fs.size, 0)
+        self.assertEqual(fs.readline(), 'text')
+        fs.position = 0
+        self.assertEqual(fs.position, 0)
+        fs.close()
+        os.unlink(path)
+
+    def test_icon_and_imagelist(self):
+        ic = PIcon()
+        ic.filename = 'app.ico'
+        self.assertEqual(ic.filename, 'app.ico')
+        il = PImageList(32, 32)
+        self.assertEqual(il.width, 32)
+        self.assertEqual(il.height, 32)
+        il.addimages('a.png', 'b.png')
+        self.assertEqual(il.count, 2)
+        il.clear()
+        self.assertEqual(il.count, 0)
+
+    def test_treeview_events(self):
+        f = self._form()
+        tv = PTreeView(f)
+        fired = []
+        tv.onchange = lambda: fired.append('change')
+        tv.onexpanded = lambda: fired.append('expanded')
+        tv.oncollapsed = lambda: fired.append('collapsed')
+        self.assertIsNotNone(tv.onchange)
+        self.assertIsNotNone(tv.onexpanded)
+        self.assertIsNotNone(tv.oncollapsed)
+        f.close()
+
+    def test_listview_view_props_and_events(self):
+        f = self._form()
+        lv = PListView(f)
+        lv.columns = ['Name', 'Age']
+        self.assertEqual(lv.columns, ['Name', 'Age'])
+        lv.viewstyle = 0
+        lv.multiselect = 0
+        self.assertEqual(lv.multiselect, 0)
+        lv.gridlines = 1
+        self.assertEqual(lv.gridlines, 1)
+        lv.sorttype = 0
+        lv.sortcolumn = 1
+        lv.checkboxes = 1
+        self.assertEqual(lv.checkboxes, 1)
+        for evt in ('onchange', 'oncolumnclick', 'onitemclick', 'onitemcheck', 'onclick'):
+            setattr(lv, evt, lambda: None)
+        self.assertIsNotNone(lv.oncolumnclick)
+        self.assertIsNotNone(lv.onitemcheck)
+        f.close()
+
+    def test_trackbar_tickfrequency(self):
+        f = self._form()
+        tb = PTrackBar(f)
+        tb.tickfrequency = 10
+        self.assertEqual(tb.tickfrequency, 10)
+        f.close()
+
+    def test_codeeditor_selection_and_autocomplete(self):
+        f = self._form()
+        ce = PCodeEditor(f)
+        ce.text = 'SUB Test\nEND SUB\n'
+        ce.selstart = 0
+        ce.sellength = 3
+        self.assertEqual(ce.sellength, 3)
+        self.assertEqual(ce.seltext, ce.text[:3])
+        self.assertGreaterEqual(ce.linecount, 2)
+        ce.autocompletelist = 'PRINT, INPUT, DIM'
+        self.assertEqual(ce.autocompletelist, 'PRINT, INPUT, DIM')
+        ce.highlighttypes = 'BASIC'
+        self.assertEqual(ce.highlighttypes, 'BASIC')
+        ce.wordwrap = 1
+        self.assertEqual(ce.wordwrap, 1)
+        ce.borderstyle = 0
+        self.assertEqual(ce.borderstyle, 0)
+        f.close()
+
+    def test_stringgrid_lifecycle_members(self):
+        f = self._form()
+        g = PStringGrid(f)
+        g.rowheight = 24
+        self.assertEqual(g.rowheight, 24)
+        g.fixedrows = 0
+        g.fixedcols = 0
+        self.assertEqual(g.fixedrows, 0)
+        self.assertEqual(g.fixedcols, 0)
+        g.gridlinewidth = 1
+        self.assertEqual(g.gridlinewidth, 1)
+        g.addrow('a', 'b')
+        self.assertEqual(g.cells, [['a', 'b']])
+        g.cells = [['x', 'y']]
+        self.assertEqual(g.cell(0, 1), 'y')
+        g.ondrawcell = lambda: None
+        self.assertIsNotNone(g.ondrawcell)
+        f.close()
+
+    def test_registry_completeness(self):
+        """Every member the codegen COMPONENT_REGISTRY documents must exist
+        on the runtime class (instance-level)."""
+        import re
+        from compiler.codegen import COMPONENT_REGISTRY
+        src = open(os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), 'compiler', 'codegen.py')).read()
+        m = re.search(r"def visit_CreateStatementNode.*?gui_types = \{(.*?)\}",
+                      src, re.S)
+        typemap = dict(re.findall(r"'([A-Z0-9]+)':\s*'([A-Za-z]+)'", m.group(1)))
+
+        f = self._form()
+        for ctype, data in COMPONENT_REGISTRY.items():
+            cname = typemap.get(ctype)
+            cls = getattr(__import__('rp_runtime.gui', fromlist=['']),
+                          cname, None) if cname else None
+            if cls is None:
+                continue
+            if not issubclass(cls, PForm) or cname in ('PForm', 'PFormMDI',
+                                                       'PDesignSurface'):
+                inst = cls()
+            else:
+                inst = cls(parent=f)
+            for member in data['props'] | data['methods'] | data['events']:
+                self.assertTrue(hasattr(inst, member),
+                                f"{ctype}: missing member '{member}'")
+        f.close()
 
 
 class TestGUI(unittest.TestCase):

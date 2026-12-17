@@ -49,11 +49,15 @@ TE_READONLY = 512
 TE_PASSWORD = 2048
 TE_PROCESS_ENTER = 4096
 TE_WORDWRAP = 32768
+TE_LEFT = 0
+TE_RIGHT = 8192
+TE_CENTER = 16384
 
 LC_REPORT = 4
 TR_HAS_BUTTONS = 1
 TR_HIDE_ROOT = 8192
 SB_VERTICAL = 1
+SB_HORIZONTAL = 0
 SL_HORIZONTAL = 4
 SL_VERTICAL = 16
 LI_HORIZONTAL = 0
@@ -65,6 +69,30 @@ SIMPLE_BORDER = 33554432
 DOUBLE_BORDER = 67108864
 RAISED_BORDER = 134217728
 SUNKEN_BORDER = 128
+BORDER_NONE = NO_BORDER
+BORDER_SIMPLE = SIMPLE_BORDER
+BORDER_RAISED = RAISED_BORDER
+BORDER_SUNKEN = SUNKEN_BORDER
+BORDER_MASK = 0xF0000000
+
+BG_STYLE_SYSTEM = 0
+BG_STYLE_TRANSPARENT = 1
+
+HSCROLL = 0x40000000
+VSCROLL = 0x80000000
+
+CB_SORT = 0x10
+LB_SORT = 0x08
+LB_MULTIPLE = 0x40
+LC_SINGLE_SEL = 0x80
+LC_REPORT = 4
+LC_LIST = 0x10
+LC_HRULES = 0x100
+LC_VRULES = 0x200
+
+CHK_UNCHECKED = 0
+CHK_CHECKED = 1
+CHK_UNDETERMINED = 2
 
 TIMER_CONTINUOUS = 2
 
@@ -72,6 +100,11 @@ CURSOR_SIZENWSE = 4
 CURSOR_SIZENS = 5
 CURSOR_SIZEWE = 6
 CURSOR_SIZENESW = 7
+CURSOR_ARROW = 1
+CURSOR_CROSS = 2
+CURSOR_IBEAM = 3
+CURSOR_WAIT = 8
+CURSOR_HAND = 9
 
 # MessageBox results (records calls for tests)
 _messagebox_log = []
@@ -120,6 +153,22 @@ EVT_GRID_CELL_LEFT_CLICK = EVT('EVT_GRID_CELL_LEFT_CLICK')
 EVT_GRID_CELL_LEFT_DCLICK = EVT('EVT_GRID_CELL_LEFT_DCLICK')
 EVT_GRID_CELL_CHANGED = EVT('EVT_GRID_CELL_CHANGED')
 EVT_GRID_SELECT_CELL = EVT('EVT_GRID_SELECT_CELL')
+EVT_CONTEXT_MENU = EVT('EVT_CONTEXT_MENU')
+EVT_SHOW = EVT('EVT_SHOW')
+EVT_ACTIVATE = EVT('EVT_ACTIVATE')
+EVT_SCROLL_CHANGED = EVT('EVT_SCROLL_CHANGED')
+EVT_SCROLL_THUMBTRACK = EVT('EVT_SCROLL_THUMBTRACK')
+EVT_SCROLL_LINEUP = EVT('EVT_SCROLL_LINEUP')
+EVT_SCROLL_LINEDOWN = EVT('EVT_SCROLL_LINEDOWN')
+EVT_SCROLL_PAGEUP = EVT('EVT_SCROLL_PAGEUP')
+EVT_SCROLL_PAGEDOWN = EVT('EVT_SCROLL_PAGEDOWN')
+EVT_TREE_SEL_CHANGED = EVT('EVT_TREE_SEL_CHANGED')
+EVT_TREE_ITEM_COLLAPSED = EVT('EVT_TREE_ITEM_COLLAPSED')
+EVT_TREE_ITEM_EXPANDED = EVT('EVT_TREE_ITEM_EXPANDED')
+EVT_LIST_ITEM_SELECTED = EVT('EVT_LIST_ITEM_SELECTED')
+EVT_LIST_ITEM_ACTIVATED = EVT('EVT_LIST_ITEM_ACTIVATED')
+EVT_LIST_COL_CLICK = EVT('EVT_LIST_COL_CLICK')
+EVT_LIST_ITEM_CHECKED = EVT('EVT_LIST_ITEM_CHECKED')
 
 
 class Size:
@@ -284,6 +333,58 @@ class PaintEvent(Event):
     pass
 
 
+class ActivateEvent(Event):
+    def __init__(self, event_type=None, obj=None, active=True):
+        super().__init__(event_type, obj)
+        self._active = active
+
+    def GetActive(self):
+        return self._active
+
+
+class ShowEvent(Event):
+    def __init__(self, event_type=None, obj=None, shown=True):
+        super().__init__(event_type, obj)
+        self._shown = shown
+
+    def IsShown(self):
+        return self._shown
+
+
+class TreeEvent(Event):
+    def __init__(self, event_type=None, obj=None, item=None):
+        super().__init__(event_type, obj)
+        self._item = item
+
+    def GetItem(self):
+        return self._item
+
+
+class ListEvent(Event):
+    def __init__(self, event_type=None, obj=None, index=-1, column=-1):
+        super().__init__(event_type, obj)
+        self._index = index
+        self._column = column
+
+    def GetIndex(self):
+        return self._index
+    def GetColumn(self):
+        return self._column
+
+
+class Icon:
+    def __init__(self, filename=''):
+        self.filename = str(filename or '')
+        self._ok = bool(self.filename)
+
+    def IsOk(self):
+        return self._ok
+
+
+class ContextMenuEvent(Event):
+    pass
+
+
 class GridEvent(CommandEvent):
     def __init__(self, event_type=None, obj=None, row=0, col=0):
         super().__init__(event_type, obj)
@@ -411,6 +512,17 @@ class Window(EvtHandler):
     def SetCursor(self, cursor):
         pass
 
+    def SetToolTip(self, tip):
+        self._tooltip = str(tip) if tip else ''
+    def UnsetToolTip(self):
+        self._tooltip = ''
+
+    def GetBestSize(self):
+        return Size(max(40, len(self._label) * 7 + 8), 20)
+
+    def GetTextExtent(self, text):
+        return (len(str(text)) * 7, 12)
+
     def Refresh(self, erase=True):
         pass
     def Update(self):
@@ -531,6 +643,9 @@ class Frame(Window):
             self._pos = Point(pos.x, pos.y)
         self._modal = False
         self._statusbar = None
+        self._iconized = False
+        self._maximized = False
+        self._icon = None
 
     def SetTitle(self, title):
         self._title = str(title)
@@ -543,12 +658,36 @@ class Frame(Window):
     def MakeModal(self, modal=True):
         self._modal = bool(modal)
 
+    def Iconize(self, iconize=True):
+        self._iconized = bool(iconize)
+    def IsIconized(self):
+        return self._iconized
+    def Maximize(self, maximize=True):
+        self._maximized = bool(maximize)
+    def IsMaximized(self):
+        return self._maximized
+    def SetTransparent(self, alpha):
+        pass
+    def SetIcon(self, icon):
+        self._icon = icon
+    def GetIcon(self):
+        return self._icon
+
+    def Show(self, show=True):
+        self._shown = bool(show)
+        self._dispatch(EVT_SHOW, ShowEvent(EVT_SHOW, self, self._shown))
+
     def Close(self, force=False):
         self._dispatch(EVT_CLOSE, Event(EVT_CLOSE, self))
         return True
 
     def SetStatusBar(self, bar):
         self._statusbar = bar
+
+    def SetMenuBar(self, bar):
+        self._menubar = bar
+    def GetMenuBar(self):
+        return getattr(self, '_menubar', None)
 
 
 class Dialog(Frame):
@@ -632,6 +771,10 @@ class TextCtrl(Control):
     def WriteText(self, text):
         self._value += str(text)
     def GetNumberOfLines(self):
+        return self._value.count('\n') + 1
+    def GetCurrentLine(self):
+        return self._value.count('\n', 0, self._sel[0])
+    def GetLineCount(self):
         return self._value.count('\n') + 1
     def GetLineText(self, line):
         lines = self._value.split('\n')
@@ -789,6 +932,8 @@ class Slider(Control):
         self._min = int(m)
     def SetMax(self, m):
         self._max = int(m)
+    def SetTickFrequency(self, freq):
+        self._tickfreq = int(freq)
 
 
 class ScrollBar(Control):
@@ -809,12 +954,29 @@ class ScrollBar(Control):
 class StatusBar(Control):
     def __init__(self, parent=None, **kwargs):
         super().__init__(parent)
-        self._text = ''
+        self._texts = ['']
+        self._widths = []
 
     def SetStatusText(self, text, field=0):
-        self._text = str(text)
+        idx = int(field)
+        while len(self._texts) <= idx:
+            self._texts.append('')
+        self._texts[idx] = str(text)
     def GetStatusText(self, field=0):
-        return self._text
+        idx = int(field)
+        return self._texts[idx] if 0 <= idx < len(self._texts) else ''
+    def SetFieldsCount(self, count=1):
+        count = int(count)
+        while len(self._texts) < count:
+            self._texts.append('')
+        del self._texts[count:]
+        self._widths = (self._widths + [-1] * count)[:count]
+    def GetFieldsCount(self):
+        return len(self._texts)
+    def SetStatusWidths(self, widths):
+        self._widths = [int(w) for w in widths]
+    def GetStatusWidths(self):
+        return list(self._widths)
 
 
 class StaticLine(Control):
@@ -914,6 +1076,10 @@ class MenuItem:
         self.label = str(label)
     def GetItemLabelText(self):
         return self.label
+    def Check(self, checked=True):
+        self.checked = bool(checked)
+    def IsChecked(self):
+        return getattr(self, 'checked', False)
 
 
 class Menu(EvtHandler):
@@ -937,6 +1103,15 @@ class Menu(EvtHandler):
 
     def SetLabel(self, item_id, label):
         pass
+
+    def Replace(self, index, menu, label):
+        if 0 <= int(index) < len(self._menus):
+            self._menus[int(index)] = (menu, str(label))
+            return True
+        return False
+
+    def GetMenuCount(self):
+        return len(self._menus)
 
 
 class MenuBar(EvtHandler):
