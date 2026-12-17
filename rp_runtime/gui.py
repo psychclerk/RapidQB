@@ -900,25 +900,58 @@ class PForm(PWidget):
         if not self._show_event_fired:
             self.trigger_event('onshow')
 
+    def _set_modal(self, modal):
+        """Make this form modal, blocking input to other top-level windows.
+
+        wx MakeModal was removed in wxWidgets 3.3; fall back to disabling
+        every other enabled top-level window for the modal's lifetime.
+        """
+        widget = getattr(self, 'widget', None)
+        if widget is None:
+            return
+        if hasattr(widget, 'MakeModal'):
+            try:
+                widget.MakeModal(modal)
+                return
+            except Exception:
+                pass
+        try:
+            others = [w for w in wx.GetTopLevelWindows() if w is not widget]
+        except Exception:
+            others = []
+        if modal:
+            self._modal_disabled = [w for w in others
+                                    if getattr(w, 'IsEnabled', lambda: False)()]
+            for w in self._modal_disabled:
+                try:
+                    w.Disable()
+                except Exception:
+                    pass
+        else:
+            for w in getattr(self, '_modal_disabled', []):
+                try:
+                    w.Enable()
+                except Exception:
+                    pass
+            self._modal_disabled = []
+
     def showmodal(self):
         self.show()
         app = get_app()
-        self.widget.MakeModal(True)
-        if not app.mainloop_running:
-            app.MainLoop()
-        else:
-            # Nested modal: pump events until this form is closed.
-            while self._visible and self.widget:
-                try:
-                    app.Yield(True)
-                except Exception:
-                    break
-                wx.MilliSleep(10)
-            try:
-                if self.widget:
-                    self.widget.MakeModal(False)
-            except Exception:
-                pass
+        self._set_modal(True)
+        try:
+            if not app.mainloop_running:
+                app.MainLoop()
+            else:
+                # Nested modal: pump events until this form is closed.
+                while self._visible and self.widget:
+                    try:
+                        app.Yield(True)
+                    except Exception:
+                        break
+                    wx.MilliSleep(10)
+        finally:
+            self._set_modal(False)
 
     def center(self):
         self.widget.Centre()

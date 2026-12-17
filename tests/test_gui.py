@@ -86,6 +86,24 @@ class TestLifecycleMembers(unittest.TestCase):
         self.assertIn('show', called)
         f.close()
 
+    def test_form_modal_disables_other_toplevels(self):
+        """showmodal's modal mechanism must work on builds without the
+        removed wx MakeModal API (wxWidgets 3.3+): other top-level
+        windows are disabled while modal and re-enabled afterwards."""
+        f1 = self._form()
+        f2 = self._form()
+        f1.show()
+        self.assertTrue(f1.widget.IsEnabled())
+
+        f2._set_modal(True)
+        self.assertFalse(f1.widget.IsEnabled())
+        self.assertTrue(f2.widget.IsEnabled())
+
+        f2._set_modal(False)
+        self.assertTrue(f1.widget.IsEnabled())
+        f1.close()
+        f2.close()
+
     def test_form_autosize_icon_help(self):
         f = self._form()
         f.autosize = 1

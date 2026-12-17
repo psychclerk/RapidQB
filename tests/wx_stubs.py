@@ -601,6 +601,13 @@ def GetApp():
     return App._current
 
 
+_toplevel_windows = []
+
+
+def GetTopLevelWindows():
+    return [w for w in _toplevel_windows if not w._destroyed]
+
+
 def GetMousePosition():
     return Point(0, 0)
 
@@ -646,6 +653,7 @@ class Frame(Window):
         self._iconized = False
         self._maximized = False
         self._icon = None
+        _toplevel_windows.append(self)
 
     def SetTitle(self, title):
         self._title = str(title)
@@ -654,9 +662,6 @@ class Frame(Window):
 
     def Centre(self, direction=1):
         self._pos = Point(100, 100)
-
-    def MakeModal(self, modal=True):
-        self._modal = bool(modal)
 
     def Iconize(self, iconize=True):
         self._iconized = bool(iconize)
