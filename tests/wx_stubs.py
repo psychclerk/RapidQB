@@ -641,9 +641,19 @@ def SystemOptions():
 
 
 class _SystemOptions:
+    _options = {}
+
     @staticmethod
     def SetOption(name, value):
-        pass
+        _SystemOptions._options[str(name)] = value
+
+    @staticmethod
+    def GetOptionInt(name):
+        return int(_SystemOptions._options.get(str(name), 0))
+
+    @staticmethod
+    def GetOption(name):
+        return _SystemOptions._options.get(str(name))
 
 
 SystemOptions = _SystemOptions

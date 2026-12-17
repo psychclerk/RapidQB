@@ -6,6 +6,7 @@ used so the runtime's component logic and API surface are still verified.
 """
 
 import os
+import sys
 import unittest
 
 import wx
@@ -134,6 +135,79 @@ class TestLifecycleMembers(unittest.TestCase):
         event = wx.MouseEvent(wx.EVT_LEFT_DOWN, None, 100, 50)
         x, y = gui._event_pos_design(self._form().widget, event)
         self.assertEqual((x, y), (100, 50))
+
+    def test_process_dpi_aware_noop_on_non_windows(self):
+        from rp_runtime import gui
+        import platform
+        if platform.system() != 'Windows':
+            # must be a safe no-op where there is no user32/shcore
+            self.assertIsNone(gui._set_process_dpi_aware())
+
+    def test_process_dpi_aware_windows_cascade(self):
+        """On win32 the newest awareness API is tried first and each
+        failure falls back to the next-oldest one."""
+        from rp_runtime import gui
+        import types
+
+        calls = []
+
+        def make_ctypes(ctx_ok, shcore_ok, user32_ok):
+            user32 = types.SimpleNamespace(
+                SetProcessDpiAwarenessContext=lambda ctx: calls.append(
+                    ('ctx', ctx)) or (ctx_ok),
+                SetProcessDPIAware=lambda: calls.append(
+                    ('dpiaware',)) or (user32_ok))
+            shcore = types.SimpleNamespace(
+                SetProcessDpiAwareness=lambda v: calls.append(
+                    ('shcore', v)) or (0 if shcore_ok else 1))
+            fake = types.ModuleType('ctypes')
+            fake.windll = types.SimpleNamespace(user32=user32, shcore=shcore)
+            fake.c_void_p = int
+            return fake
+
+        real_platform = gui.sys.platform
+        try:
+            gui.sys.platform = 'win32'
+
+            # newest API succeeds
+            calls.clear()
+            saved = sys.modules.get('ctypes')
+            sys.modules['ctypes'] = make_ctypes(1, 1, 1)
+            try:
+                gui._set_process_dpi_aware()
+            finally:
+                if saved is not None:
+                    sys.modules['ctypes'] = saved
+                else:
+                    del sys.modules['ctypes']
+            self.assertEqual(calls, [('ctx', -4)])
+
+            # context API unavailable -> shcore path
+            calls.clear()
+            sys.modules['ctypes'] = make_ctypes(0, 1, 1)
+            try:
+                gui._set_process_dpi_aware()
+            finally:
+                del sys.modules['ctypes']
+            self.assertEqual(calls, [('ctx', -4), ('shcore', 2)])
+
+            # everything fails -> plain SetProcessDPIAware
+            calls.clear()
+            sys.modules['ctypes'] = make_ctypes(0, 0, 1)
+            try:
+                gui._set_process_dpi_aware()
+            finally:
+                del sys.modules['ctypes']
+            self.assertEqual(calls, [('ctx', -4), ('shcore', 2),
+                                     ('dpiaware',)])
+        finally:
+            gui.sys.platform = real_platform
+
+    def test_dpi_options_set_before_app_creation(self):
+        from rp_runtime import gui
+        gui._init_dpi()
+        self.assertEqual(wx.SystemOptions.GetOptionInt(
+            'msw.per-monitor-dpi'), 1)
 
     def test_form_autosize_icon_help(self):
         f = self._form()

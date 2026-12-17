@@ -18,6 +18,47 @@ import glob
 import fnmatch
 import weakref
 
+
+def _set_process_dpi_aware():
+    """Opt the OS process into per-monitor DPI awareness.
+
+    This must happen before any window is created and before wx initializes
+    its DPI handling: without it, Windows bitmap-scales the whole UI
+    (blurry widgets, wrong mouse coordinates) at >100% display scaling,
+    and wxEVT_DPI_CHANGED never fires. Tried newest-API-first:
+
+    1. SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)  Win10 1703+
+    2. shcore.SetProcessDpiAwareness(PER_MONITOR_DPI_AWARE)  Win 8.1+
+    3. SetProcessDPIAware()                                  Vista+
+
+    No-op on non-Windows platforms (GTK/macOS are resolution-independent).
+    """
+    if sys.platform != 'win32':
+        return
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        shcore = ctypes.windll.shcore
+    except Exception:
+        return
+    try:
+        if user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+            return
+    except Exception:
+        pass
+    try:
+        if shcore.SetProcessDpiAwareness(2) == 0:  # S_OK
+            return
+    except Exception:
+        pass
+    try:
+        user32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+
+_set_process_dpi_aware()
+
 import wx
 
 try:
@@ -108,22 +149,12 @@ class _PApp(wx.App):
             self.mainloop_running = False
 
 
-def _init_dpi(app):
-    """Opt the process into DPI awareness before any window is created.
-
-    - `msw.per-monitor-dpi` opts into per-monitor V2 awareness on
-      wxWidgets 3.3+ builds that support it (each monitor's scale factor
-      is honored, and wxEVT_DPI_CHANGED fires on scale changes).
-    - SetProcessDPIAware is the fallback for older builds where wx does
-      not opt in automatically.
-    """
+def _init_dpi():
+    """Configure wx DPI handling. Must run before the wx.App exists:
+    `msw.per-monitor-dpi` is only honored when set before app
+    initialization on wxWidgets 3.3+ builds."""
     try:
         wx.SystemOptions.SetOption('msw.per-monitor-dpi', 1)
-    except Exception:
-        pass
-    try:
-        if hasattr(app, 'SetProcessDPIAware'):
-            app.SetProcessDPIAware()
     except Exception:
         pass
     try:
@@ -158,8 +189,8 @@ def get_app():
     """Return the single wx.App instance, creating it on first use."""
     global _app
     if _app is None:
+        _init_dpi()
         _app = _PApp(False)
-        _init_dpi(_app)
     return _app
 
 
